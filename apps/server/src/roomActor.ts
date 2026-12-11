@@ -15,7 +15,7 @@ import {
 } from '@ek/engine';
 import type { AckResponse, EditionId, GameUpdatePacket, LobbyPlayerView, RoomStatus, RoomView } from '@ek/protocol';
 import { cryptoRng, generateSessionToken, hashToken, newId } from './rng.js';
-import type { Persistence } from './db/persistence.js';
+import type { PersistedRoomData, Persistence } from './db/persistence.js';
 
 export interface SocketSender {
   id: string;
@@ -50,7 +50,7 @@ const EMPTY_ROOM_TTL_MS = 10 * 60_000;
 const COMMAND_LRU_LIMIT = 200;
 
 export class RoomActor {
-  readonly id: string = newId();
+  readonly id: string;
   readonly code: string;
   readonly maxPlayers: number;
   status: RoomStatus = 'lobby';
@@ -67,38 +67,71 @@ export class RoomActor {
   private emptyRoomTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly onExpired: (code: string) => void;
   private readonly onSessionRegistered: (tokenHash: string, roomCode: string, playerId: string) => void;
+  private readonly onSessionTouched: ((tokenHash: string) => void) | undefined;
   private readonly onSessionRevoked: (tokenHash: string) => void;
   private readonly engineOptions: EngineOptions;
   private readonly soloCloseDelayMs: number;
   private readonly persistence: Persistence | undefined;
 
   constructor(opts: {
+    id?: string;
     code: string;
     maxPlayers: number;
-    hostNickname: string;
+    hostNickname?: string;
+    restored?: PersistedRoomData;
     onExpired: (code: string) => void;
     onSessionRegistered: (tokenHash: string, roomCode: string, playerId: string) => void;
+    onSessionTouched?: (tokenHash: string) => void;
     onSessionRevoked: (tokenHash: string) => void;
     engineOptions?: EngineOptions;
     soloCloseDelayMs?: number;
     persistence?: Persistence;
   }) {
-    this.code = opts.code;
-    this.maxPlayers = opts.maxPlayers;
+    this.id = opts.restored?.id ?? opts.id ?? newId();
+    this.code = opts.restored?.code ?? opts.code;
+    this.maxPlayers = opts.restored?.maxPlayers ?? opts.maxPlayers;
     this.onExpired = opts.onExpired;
     this.onSessionRegistered = opts.onSessionRegistered;
+    this.onSessionTouched = opts.onSessionTouched;
     this.onSessionRevoked = opts.onSessionRevoked;
     this.engineOptions = opts.engineOptions ?? DEFAULT_ENGINE_OPTIONS;
     this.soloCloseDelayMs = opts.soloCloseDelayMs ?? SOLO_CLOSE_DELAY_MS;
     this.persistence = opts.persistence;
 
+    if (opts.restored) {
+      this.status = opts.restored.status;
+      this.hostPlayerId = opts.restored.hostPlayerId;
+      this.game = opts.restored.game;
+      for (const p of opts.restored.players) {
+        const inActiveMatch = this.game?.players.some((gp) => gp.id === p.id) ?? false;
+        this.players.push({
+          id: p.id,
+          nickname: p.nickname,
+          seat: p.seat,
+          isReady: p.isReady,
+          isConnected: false,
+          inLobby: this.status === 'lobby' || !inActiveMatch,
+          joinedAt: p.joinedAt,
+          tokenHash: p.tokenHash,
+          socket: null,
+          recentCommands: new Map(),
+        });
+        this.onSessionRegistered(p.tokenHash, this.code, p.id);
+      }
+      if (this.status === 'playing' && this.game) {
+        this.scheduleNextGameTimer();
+      }
+      this.scheduleEmptyTimerIfNeeded();
+      return;
+    }
+
     const hostId = newId();
     const token = generateSessionToken();
     const tokenHash = hashToken(token);
     this.hostPlayerId = hostId;
-    this.players.push({
+    const hostPlayer: RoomPlayer = {
       id: hostId,
-      nickname: opts.hostNickname.trim(),
+      nickname: (opts.hostNickname ?? 'Host').trim(),
       seat: 0,
       isReady: true,
       isConnected: false,
@@ -107,11 +140,27 @@ export class RoomActor {
       tokenHash,
       socket: null,
       recentCommands: new Map(),
-    });
+    };
+    this.players.push(hostPlayer);
     this.onSessionRegistered(tokenHash, this.code, hostId);
     this.initialHostToken = token;
     this.scheduleEmptyTimerIfNeeded();
     this.persistRoom();
+    this.persistPlayer(hostPlayer, true);
+  }
+
+  private persistPlayer(player: RoomPlayer, saveSession = false): void {
+    if (!this.persistence?.enabled) return;
+    void this.persistence
+      .upsertPlayer(this.id, {
+        id: player.id,
+        nickname: player.nickname,
+        seat: player.seat,
+        isReady: player.isReady,
+        isConnected: player.isConnected,
+      })
+      .then(() => (saveSession ? this.persistence?.saveSession(player.id, player.tokenHash) : undefined))
+      .catch((err: unknown) => console.error('[persistence] upsertPlayer failed:', err));
   }
 
   private persistRoom(): void {
@@ -200,7 +249,7 @@ export class RoomActor {
     const sessionToken = generateSessionToken();
     const tokenHash = hashToken(sessionToken);
     // New players joining while a match is running wait in the lobby for the next match.
-    this.players.push({
+    const newPlayer: RoomPlayer = {
       id: playerId,
       nickname: clean,
       seat: this.nextSeat(),
@@ -211,8 +260,10 @@ export class RoomActor {
       tokenHash,
       socket: null,
       recentCommands: new Map(),
-    });
+    };
+    this.players.push(newPlayer);
     this.onSessionRegistered(tokenHash, this.code, playerId);
+    this.persistPlayer(newPlayer, true);
     this.broadcastRoomState();
 
     return {
@@ -232,6 +283,7 @@ export class RoomActor {
 
     player.socket = socket;
     player.isConnected = true;
+    this.onSessionTouched?.(player.tokenHash);
     this.clearEmptyTimer();
     if (this.connectedCount() >= 2) {
       this.clearSoloCloseTimer();
@@ -255,6 +307,8 @@ export class RoomActor {
 
     player.socket = null;
     player.isConnected = false;
+    // Grant a full 10-minute session window starting from the moment of disconnect.
+    this.onSessionTouched?.(player.tokenHash);
 
     if (this.game) {
       this.game = setConnected(this.game, playerId, false);
@@ -278,6 +332,7 @@ export class RoomActor {
   }
 
   private closeRoom(message: string): void {
+    console.log(`[room ${this.code}] closing: ${message}`);
     for (const p of this.players) {
       p.socket?.emit('room:closed', { roomCode: this.code, reason: 'NOT_ENOUGH_PLAYERS', message });
     }
@@ -307,6 +362,7 @@ export class RoomActor {
   setReady(playerId: string, ready: boolean): AckResponse {
     const player = this.players.find((p) => p.id === playerId);
     if (!player) return { ok: false, code: 'UNAUTHORIZED', message: 'Không tìm thấy người chơi.' };
+    this.onSessionTouched?.(player.tokenHash);
     if (!player.inLobby) {
       return { ok: false, code: 'GAME_IN_PROGRESS', message: 'Trận đấu đã bắt đầu.' };
     }
@@ -318,6 +374,7 @@ export class RoomActor {
   returnToLobby(playerId: string): AckResponse {
     const player = this.players.find((p) => p.id === playerId);
     if (!player) return { ok: false, code: 'UNAUTHORIZED', message: 'Không tìm thấy người chơi.' };
+    this.onSessionTouched?.(player.tokenHash);
 
     if (this.status === 'playing' && this.game) {
       const gp = this.game.players.find((p) => p.id === playerId);
@@ -499,6 +556,47 @@ export class RoomActor {
     return { ok: true };
   }
 
+  /**
+   * Reorders a player's own hand on the server (used for Xáo tay / drag-and-drop,
+   * including while another player is picking a face-down card in Pair!).
+   * Does not bump game.version so in-flight commands never fail with STALE.
+   */
+  reorderHand(playerId: string, cardIds: string[]): AckResponse {
+    if (!this.game || this.status !== 'playing') {
+      return { ok: false, code: 'WRONG_PHASE', message: 'Phòng chưa ở trong trận.' };
+    }
+    const gp = this.game.players.find((p) => p.id === playerId);
+    if (!gp || !gp.alive) {
+      return { ok: false, code: 'PLAYER_ELIMINATED', message: 'Không thể xáo bài lúc này.' };
+    }
+    if (cardIds.length !== gp.hand.length || new Set(cardIds).size !== gp.hand.length) {
+      return { ok: false, code: 'INVALID_PAYLOAD', message: 'Danh sách lá bài không khớp.' };
+    }
+    const byId = new Map(gp.hand.map((c) => [c.id, c]));
+    const reordered = [];
+    for (const id of cardIds) {
+      const card = byId.get(id);
+      if (!card) return { ok: false, code: 'INVALID_PAYLOAD', message: 'Danh sách lá bài không khớp.' };
+      reordered.push(card);
+    }
+    gp.hand = reordered;
+    gp.consecutiveTimeouts = 0;
+
+    // Notify the picker if someone is currently picking a face-down card from this player.
+    if (this.game.awaiting?.kind === 'pair_pick' && this.game.awaiting.targetId === playerId) {
+      const picker = this.players.find((p) => p.id === this.game!.awaiting!.playerId);
+      picker?.socket?.emit('hand:shuffled', { playerId });
+    }
+    return { ok: true };
+  }
+
+  /** Resets consecutive AFK timeout counter when the player interacts (e.g. selects cards in hand). */
+  markActivity(playerId: string): void {
+    if (!this.game || this.status !== 'playing') return;
+    const gp = this.game.players.find((p) => p.id === playerId);
+    if (gp && gp.alive) gp.consecutiveTimeouts = 0;
+  }
+
   // -------------------------------------------------------------------------
   // In-game commands (idempotent + optimistic version)
   // -------------------------------------------------------------------------
@@ -511,6 +609,7 @@ export class RoomActor {
   ): AckResponse {
     const player = this.players.find((p) => p.id === playerId);
     if (!player) return { ok: false, code: 'UNAUTHORIZED', message: 'Không tìm thấy người chơi.' };
+    this.onSessionTouched?.(player.tokenHash);
 
     const cached = player.recentCommands.get(commandId);
     if (cached) return cached;

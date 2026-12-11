@@ -88,6 +88,7 @@ export function setupGame(input: SetupInput, ctx: EngineCtx): SetupResult {
     alive: true,
     turnsRemaining: 1,
     underAttack: false,
+    consecutiveTimeouts: 0,
     connected: true,
   }));
 

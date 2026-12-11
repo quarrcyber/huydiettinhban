@@ -39,6 +39,8 @@ export interface PlayerState {
   turnsRemaining: number;
   /** True when the current player's turns came from an Attack (enables remaining + 2 stacking). */
   underAttack?: boolean;
+  /** Consecutive draw timeouts (3 in a row => eliminated as AFK). Reset on any player action. */
+  consecutiveTimeouts?: number;
   connected: boolean;
 }
 

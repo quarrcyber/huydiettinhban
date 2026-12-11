@@ -37,6 +37,10 @@ export class RoomManager {
           expiresAt: Date.now() + SESSION_TTL_MS,
         });
       },
+      onSessionTouched: (tokenHash) => {
+        const rec = this.sessions.get(tokenHash);
+        if (rec) rec.expiresAt = Date.now() + SESSION_TTL_MS;
+      },
       onSessionRevoked: (tokenHash) => {
         this.sessions.delete(tokenHash);
       },
@@ -81,6 +85,39 @@ export class RoomManager {
     // Sliding 10-minute renewal on reconnect.
     rec.expiresAt = Date.now() + SESSION_TTL_MS;
     return rec;
+  }
+
+  async restoreFromPersistence(): Promise<number> {
+    if (!this.persistence?.enabled) return 0;
+    const saved = await this.persistence.loadActiveRooms();
+    for (const data of saved) {
+      if (this.rooms.has(data.code)) continue;
+      const room = new RoomActor({
+        code: data.code,
+        maxPlayers: data.maxPlayers,
+        restored: data,
+        persistence: this.persistence,
+        onExpired: (expiredCode) => {
+          this.rooms.delete(expiredCode);
+        },
+        onSessionRegistered: (tokenHash, roomCode, playerId) => {
+          this.sessions.set(tokenHash, {
+            roomCode,
+            playerId,
+            expiresAt: Date.now() + SESSION_TTL_MS,
+          });
+        },
+        onSessionTouched: (tokenHash) => {
+          const rec = this.sessions.get(tokenHash);
+          if (rec) rec.expiresAt = Date.now() + SESSION_TTL_MS;
+        },
+        onSessionRevoked: (tokenHash) => {
+          this.sessions.delete(tokenHash);
+        },
+      });
+      this.rooms.set(data.code, room);
+    }
+    return saved.length;
   }
 
   disposeAll(): void {

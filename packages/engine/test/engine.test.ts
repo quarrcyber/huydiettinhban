@@ -389,6 +389,62 @@ describe('card effects, combos, Nope chain, Defuse, and PLAYER_LEFT', () => {
     expect(afterLateAtk.players[2]!.turnsRemaining).toBe(3);
   });
 
+  it('eliminates a player after 3 consecutive draw timeouts (1 + A: hand to discard, 1 EK removed) and resets on activity', () => {
+    const ctx = makeCtx(35);
+    const { state: base } = setupGame(
+      { gameId: 'g-afk', profileId: 'original-1deck', players: makePlayers(3), firstPlayerId: 'p1' },
+      ctx,
+    );
+    // Keep top of deck safe (non-EK) so timeouts 1 & 2 draw safely
+    base.deck.unshift(
+      { id: 'safe-1', type: 'cat_tacocat' },
+      { id: 'safe-2', type: 'cat_tacocat' },
+      { id: 'safe-3', type: 'cat_tacocat' },
+      { id: 'safe-4', type: 'cat_tacocat' },
+      { id: 'safe-5', type: 'cat_tacocat' },
+      { id: 'safe-6', type: 'cat_tacocat' },
+    );
+
+    const ekBefore = kittensInPlay(base);
+    let s = base;
+    const tickTurn = (state: GameState) => {
+      const t = (state.turnEndsAt ?? ctx.now) + 1;
+      const r = applyCommand(state, { type: 'TICK', now: t }, { ...ctx, now: t });
+      if (!r.ok) throw new Error(r.error.code);
+      return r;
+    };
+    const safeDraw = (state: GameState, playerId: string) => {
+      const r = applyCommand(state, { type: 'DRAW', playerId }, ctx);
+      if (!r.ok) throw new Error(r.error.code);
+      return r.state;
+    };
+
+    // Timeout 1 for p1
+    s = tickTurn(s).state;
+    expect(s.players[0]!.consecutiveTimeouts).toBe(1);
+    expect(s.players[0]!.alive).toBe(true);
+    s = safeDraw(s, 'p2');
+    s = safeDraw(s, 'p3');
+
+    // Timeout 2 for p1
+    s = tickTurn(s).state;
+    expect(s.players[0]!.consecutiveTimeouts).toBe(2);
+    expect(s.players[0]!.alive).toBe(true);
+    s = safeDraw(s, 'p2');
+    s = safeDraw(s, 'p3');
+
+    // Timeout 3 for p1 -> eliminated as AFK, hand discarded, 1 EK removed
+    const handCountBefore = s.players[0]!.hand.length;
+    const discardBefore = s.discard.length;
+    const r3 = tickTurn(s);
+    s = r3.state;
+    expect(s.players[0]!.alive).toBe(false);
+    expect(s.players[0]!.hand).toHaveLength(0);
+    expect(s.discard.length).toBe(discardBefore + handCountBefore);
+    expect(kittensInPlay(s)).toBe(ekBefore - 1);
+    expect(r3.events.some((e) => e.type === 'player:eliminated' && e.payload.reason === 'afk')).toBe(true);
+  });
+
   it('removes 1 EK from deck when a player leaves mid-match (A3)', () => {
     const ctx = makeCtx(22);
     const { state } = setupGame(

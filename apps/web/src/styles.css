@@ -212,6 +212,12 @@ button.card:disabled { cursor: default; }
 .card--back { border-color: #fde68a; }
 .card--empty { border-style: dashed; border-color: rgba(255, 255, 255, 0.3); background: transparent; color: var(--muted); display: grid; place-items: center; font-size: 0.85rem; box-shadow: none; }
 .card-grid { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; }
+.card-grid--shuffle { animation: hand-jiggle 0.28s ease; }
+@keyframes hand-jiggle {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}
 .future-slot { display: grid; justify-items: center; gap: 0.25rem; }
 
 /* ---------- Game board ---------- */

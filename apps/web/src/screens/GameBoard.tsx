@@ -36,7 +36,7 @@ const PLAY_LABEL: Record<Play['kind'], string> = { single: 'Đánh', pair: 'Đá
 
 export function GameBoard({ room }: { room: RoomView }) {
   const game = room.game!;
-  const { command, emit, navigate, disconnect, future, dismissFuture, passedFor, markPassed } = useGame();
+  const { command, emit, navigate, disconnect, future, dismissFuture, passedFor, markPassed, targetShuffleSeq } = useGame();
   const now = useNow();
   const [selected, setSelected] = useState<string[]>([]);
   const [handOrder, setHandOrder] = useState<string[]>([]);
@@ -83,30 +83,28 @@ export function GameBoard({ room }: { room: RoomView }) {
   }, [game.yourHand, handOrder]);
 
   function shuffleHand() {
-    setHandOrder((prev) => {
-      const arr = (prev.length ? prev : game.yourHand.map((c) => c.id)).slice();
-      for (let i = arr.length - 1; i > 0; i -= 1) {
-        const j = Math.floor(Math.random() * (i + 1));
-        const tmp = arr[i]!;
-        arr[i] = arr[j]!;
-        arr[j] = tmp;
-      }
-      return arr;
-    });
+    const arr = (handOrder.length ? handOrder : game.yourHand.map((c) => c.id)).slice();
+    for (let i = arr.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = arr[i]!;
+      arr[i] = arr[j]!;
+      arr[j] = tmp;
+    }
+    setHandOrder(arr);
+    if (arr.length > 0) void emit('game:reorderHand', { cardIds: arr });
   }
 
   function reorderHand(fromId: string, toId: string) {
     if (fromId === toId) return;
-    setHandOrder((prev) => {
-      const arr = (prev.length ? prev : game.yourHand.map((c) => c.id)).slice();
-      const fromIdx = arr.indexOf(fromId);
-      const toIdx = arr.indexOf(toId);
-      if (fromIdx === -1 || toIdx === -1) return prev;
-      const [moved] = arr.splice(fromIdx, 1);
-      if (!moved) return prev;
-      arr.splice(toIdx, 0, moved);
-      return arr;
-    });
+    const arr = (handOrder.length ? handOrder : game.yourHand.map((c) => c.id)).slice();
+    const fromIdx = arr.indexOf(fromId);
+    const toIdx = arr.indexOf(toId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const [moved] = arr.splice(fromIdx, 1);
+    if (!moved) return;
+    arr.splice(toIdx, 0, moved);
+    setHandOrder(arr);
+    void emit('game:reorderHand', { cardIds: arr });
   }
 
   // Drop selections for cards that left the hand.
@@ -117,6 +115,7 @@ export function GameBoard({ room }: { room: RoomView }) {
 
   function toggle(id: string) {
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+    if (alive) void emit('game:activity');
   }
 
   async function send(target: string | null, namedType?: CardType) {
@@ -225,7 +224,17 @@ export function GameBoard({ room }: { room: RoomView }) {
           )}
           {game.phase === 'AwaitingInput' && game.awaiting && !game.awaiting.isMine && (
             <p>
-              <Hourglass size={16} /> Đang chờ <strong>{nameOf(game.awaiting.playerId)}</strong>…
+              <Hourglass size={16} />{' '}
+              {game.awaiting.kind === 'pair_pick' && game.awaiting.targetId === game.youId ? (
+                <>
+                  <strong>{nameOf(game.awaiting.playerId)}</strong> đang chọn 1 lá trên tay bạn — bạn có thể{' '}
+                  <strong>Xáo tay</strong> hoặc kéo bài ngay!
+                </>
+              ) : (
+                <>
+                  Đang chờ <strong>{nameOf(game.awaiting.playerId)}</strong>…
+                </>
+              )}
             </p>
           )}
         </div>
@@ -327,9 +336,10 @@ export function GameBoard({ room }: { room: RoomView }) {
           )}
         </div>
         <div className="hand" role="group" aria-label="Bài trên tay (kéo thả để sắp xếp)">
-          {hand.map((c) => (
+          {hand.map((c, idx) => (
             <div
               key={c.id}
+              style={{ zIndex: idx + 1 }}
               className={`hand-slot${selected.includes(c.id) ? ' hand-slot--selected' : ''}${dragId === c.id ? ' hand-slot--dragging' : ''}${dragOverId === c.id && dragId !== c.id ? ' hand-slot--over' : ''}`}
               draggable
               onDragStart={(e) => {
@@ -402,7 +412,10 @@ export function GameBoard({ room }: { room: RoomView }) {
       {game.awaiting?.isMine && game.awaiting.kind === 'pair_pick' && game.awaiting.targetId && (
         <Modal title={`Chọn 1 lá úp trên tay ${nameOf(game.awaiting.targetId)}`}>
           <Countdown endsAt={game.inputEndsAt} now={now} />
-          <div className="card-grid">
+          {targetShuffleSeq > 0 && (
+            <p className="note center">{nameOf(game.awaiting.targetId)} vừa xáo lại bài trên tay!</p>
+          )}
+          <div key={targetShuffleSeq} className="card-grid card-grid--shuffle">
             {Array.from(
               { length: game.players.find((p) => p.id === game.awaiting?.targetId)?.handCount ?? 0 },
               (_, idx) => (

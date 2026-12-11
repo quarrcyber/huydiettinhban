@@ -1,3 +1,4 @@
+import { getEffectHandler } from './behaviors.js';
 import { cardDef, isComboEligible } from './cards.js';
 import { alivePlayers, nextAlive, playerById, removeCard } from './setup.js';
 import type {
@@ -131,13 +132,13 @@ function consumeTurn(state: GameState, player: PlayerState, ctx: EngineCtx, even
   );
 }
 
-/** §8: hand goes to the discard pile, the drawn kitten (or 1 deck kitten on leave) leaves the match. */
+/** §8: hand goes to the discard pile, the drawn kitten (or 1 deck kitten on leave/AFK) leaves the match. */
 export function eliminate(
   state: GameState,
   player: PlayerState,
   ctx: EngineCtx,
   events: DomainEvent[],
-  reason: 'kitten' | 'left',
+  reason: 'kitten' | 'left' | 'afk',
 ): void {
   player.alive = false;
   player.turnsRemaining = 0;
@@ -169,9 +170,9 @@ export function eliminate(
     state.inputEndsAt = null;
   }
 
-  // M3 §4.5 (A3): if a player leaves mid-match without drawing an EK, remove 1 EK from the deck
-  // so the invariant (EKs in deck === alivePlayers - 1) is preserved.
-  if (reason === 'left' && !kittenAlreadyRemoved) {
+  // M3 §4.5 (A3) & AFK rule (1 + A): if a player leaves or is eliminated for AFK without drawing an EK,
+  // remove 1 EK from the deck (preserving remaining card order) so EK === alivePlayers - 1 holds.
+  if ((reason === 'left' || reason === 'afk') && !kittenAlreadyRemoved) {
     const ekIdx = state.deck.findIndex((c) => c.type === 'exploding_kitten');
     if (ekIdx !== -1) {
       const [removedEk] = state.deck.splice(ekIdx, 1);
@@ -276,142 +277,20 @@ function resolvePending(state: GameState, ctx: EngineCtx, events: DomainEvent[])
 
   const actor = playerById(state, pending.actorId);
   if (!actor) return;
-  const effect = pending.effect;
 
-  switch (effect.kind) {
-    case 'attack': {
-      const nextTurns = actor.underAttack ? actor.turnsRemaining + 2 : 2;
-      actor.turnsRemaining = 0;
-      actor.underAttack = false;
-      emit(state, events, 'effect:attack', { actorId: actor.id, nextTurns }, { now: ctx.now });
-      advanceTurn(state, ctx, events, nextTurns, true);
-      return;
-    }
-    case 'skip': {
-      emit(state, events, 'effect:skip', { actorId: actor.id }, { now: ctx.now });
-      consumeTurn(state, actor, ctx, events);
-      return;
-    }
-    case 'shuffle': {
-      state.deck = ctx.rng.shuffle(state.deck);
-      emit(
-        state,
-        events,
-        'effect:shuffle',
-        { actorId: actor.id, deckCount: state.deck.length },
-        { now: ctx.now },
-      );
-      break;
-    }
-    case 'see_the_future': {
-      const peek = state.deck.slice(0, 3);
-      emit(
-        state,
-        events,
-        'effect:future',
-        { actorId: actor.id, cardTypes: peek.map((c) => c.type) },
-        { now: ctx.now, to: actor.id },
-      );
-      break;
-    }
-    case 'favor': {
-      const target = playerById(state, effect.targetId);
-      if (!target || !target.alive || target.hand.length === 0) {
-        emit(state, events, 'effect:fizzled', { actorId: actor.id, kind: 'favor' }, { now: ctx.now });
-        break;
-      }
-      state.phase = 'AwaitingInput';
-      state.awaiting = { kind: 'favor_give', playerId: target.id, requesterId: actor.id };
-      state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
-      emit(
-        state,
-        events,
-        'effect:favor',
-        { actorId: actor.id, targetId: target.id },
-        { now: ctx.now },
-      );
-      return;
-    }
-    case 'pair': {
-      const target = playerById(state, effect.targetId);
-      if (!target || !target.alive || target.hand.length === 0) {
-        emit(state, events, 'effect:fizzled', { actorId: actor.id, kind: 'pair' }, { now: ctx.now });
-        break;
-      }
-      state.phase = 'AwaitingInput';
-      state.awaiting = { kind: 'pair_pick', playerId: actor.id, targetId: target.id };
-      state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
-      emit(
-        state,
-        events,
-        'effect:pair_prompt',
-        { actorId: actor.id, targetId: target.id, handCount: target.hand.length },
-        { now: ctx.now },
-      );
-      return;
-    }
-    case 'triple': {
-      const target = playerById(state, effect.targetId);
-      if (!target || !target.alive || target.hand.length === 0) {
-        emit(state, events, 'effect:fizzled', { actorId: actor.id, kind: 'triple' }, { now: ctx.now });
-        break;
-      }
-      const hasNamed = target.hand.some((c) => c.type === effect.namedType);
-      if (hasNamed) {
-        state.phase = 'AwaitingInput';
-        state.awaiting = {
-          kind: 'triple_give',
-          playerId: target.id,
-          requesterId: actor.id,
-          namedType: effect.namedType,
-        };
-        state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
-        emit(
-          state,
-          events,
-          'effect:triple_prompt',
-          { actorId: actor.id, targetId: target.id, namedType: effect.namedType },
-          { now: ctx.now },
-        );
-        return;
-      }
-      // Target does not have the named card -> take a random card from their hand.
-      const [stolen] = target.hand.splice(ctx.rng.int(target.hand.length), 1);
-      if (!stolen) break;
-      actor.hand.push(stolen);
-      emit(
-        state,
-        events,
-        'effect:triple_miss_random',
-        { actorId: actor.id, targetId: target.id, namedType: effect.namedType },
-        { now: ctx.now },
-      );
-      emit(state, events, 'card:received', { fromId: target.id, card: stolen }, { now: ctx.now, to: actor.id });
-      emit(state, events, 'card:lost', { toId: actor.id, card: stolen }, { now: ctx.now, to: target.id });
-      break;
-    }
-    case 'five': {
-      const playedCardIds = pending.cards.map((c) => c.id);
-      const playedSet = new Set(playedCardIds);
-      const eligibleDiscard = state.discard.filter((c) => !playedSet.has(c.id));
-      if (eligibleDiscard.length === 0) {
-        emit(state, events, 'effect:fizzled', { actorId: actor.id, kind: 'five' }, { now: ctx.now });
-        break;
-      }
-      state.phase = 'AwaitingInput';
-      state.awaiting = { kind: 'five_choice', playerId: actor.id, playedCardIds };
-      state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
-      emit(
-        state,
-        events,
-        'effect:five',
-        { actorId: actor.id, discardCount: eligibleDiscard.length },
-        { now: ctx.now },
-      );
-      return;
-    }
-    default:
-      break;
+  const handler = getEffectHandler(pending.effect.kind);
+  if (handler) {
+    const outcome = handler(pending.effect as never, {
+      state,
+      actor,
+      pending,
+      ctx,
+      events,
+      emit: (type, payload, to) => emit(state, events, type, payload, to ? { now: ctx.now, to } : { now: ctx.now }),
+      advanceTurn: (nextTurns, isAttack) => advanceTurn(state, ctx, events, nextTurns, isAttack),
+      consumeTurn: (player) => consumeTurn(state, player, ctx, events),
+    });
+    if (outcome === 'handled') return;
   }
 
   state.phase = 'AwaitingAction';
@@ -437,7 +316,15 @@ export function applyCommand(prev: GameState, cmd: Command, ctx: EngineCtx): App
   return { ok: true, state, events };
 }
 
+function resetTimeouts(state: GameState, playerId: string): void {
+  const p = playerById(state, playerId);
+  if (p) p.consecutiveTimeouts = 0;
+}
+
 function dispatch(state: GameState, cmd: Command, ctx: EngineCtx, events: DomainEvent[]): void {
+  if ('playerId' in cmd && cmd.type !== 'PLAYER_LEFT') {
+    resetTimeouts(state, cmd.playerId);
+  }
   switch (cmd.type) {
     case 'PLAY_CARDS':
       handlePlayCards(state, cmd, ctx, events);
@@ -930,7 +817,29 @@ function handleTick(
   }
   if (state.phase === 'AwaitingAction' && state.turnEndsAt !== null && cmd.now >= state.turnEndsAt) {
     const player = playerById(state, state.currentPlayerId);
-    if (player && player.alive) drawForPlayer(state, player, ctx, events);
+    if (player && player.alive) {
+      const count = (player.consecutiveTimeouts ?? 0) + 1;
+      player.consecutiveTimeouts = count;
+      if (count >= 3) {
+        emit(
+          state,
+          events,
+          'turn:timeout',
+          { playerId: player.id, count, limit: 3, eliminated: true },
+          { now: ctx.now },
+        );
+        eliminate(state, player, ctx, events, 'afk');
+        return;
+      }
+      emit(
+        state,
+        events,
+        'turn:timeout',
+        { playerId: player.id, count, limit: 3, eliminated: false },
+        { now: ctx.now },
+      );
+      drawForPlayer(state, player, ctx, events);
+    }
   }
 }
 

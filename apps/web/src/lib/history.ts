@@ -77,8 +77,16 @@ export function formatHistory(h: HistoryEntry, nameOf: NameOf): string | null {
       return `${nameOf(p.actorId)} gỡ bom thành công`;
     case 'kitten:placed':
       return `${nameOf(p.playerId)} nhét Mèo Nổ lại vào chồng bài`;
+    case 'turn:timeout':
+      return p.eliminated
+        ? `${nameOf(p.playerId)} hết giờ ${String(p.count)}/${String(p.limit)} lượt liên tiếp`
+        : `${nameOf(p.playerId)} hết giờ (${String(p.count)}/${String(p.limit)}) — tự động bốc bài`;
     case 'player:eliminated':
-      return p.reason === 'left' ? `${nameOf(p.playerId)} rời trận` : `${nameOf(p.playerId)} đã nổ tung!`;
+      return p.reason === 'left'
+        ? `${nameOf(p.playerId)} rời trận`
+        : p.reason === 'afk'
+          ? `${nameOf(p.playerId)} bị loại do hết giờ 3 lượt liên tiếp!`
+          : `${nameOf(p.playerId)} đã nổ tung!`;
     case 'game:over':
       return p.winnerId ? `${nameOf(p.winnerId)} chiến thắng!` : 'Ván đấu kết thúc';
     default:

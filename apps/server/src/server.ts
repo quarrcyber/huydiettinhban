@@ -19,6 +19,7 @@ import {
   PickCardPayloadSchema,
   PlaceKittenPayloadSchema,
   PlayCardsPayloadSchema,
+  ReorderHandPayloadSchema,
   RespondFavorPayloadSchema,
   RoomCodeSchema,
   type AckResponse,
@@ -57,10 +58,15 @@ export async function createServer(opts?: { publicOrigin?: string; corsOrigin?: 
   await app.register(cors, { origin: corsOrigin });
 
   const persistence = createPersistence();
+  const rooms = new RoomManager(persistence);
   if (persistence.enabled) {
     void persistence.seedCatalog().catch((err: unknown) => console.error('[persistence] seedCatalog failed:', err));
+    const restoredCount = await rooms.restoreFromPersistence().catch((err: unknown) => {
+      console.error('[persistence] restoreFromPersistence failed:', err);
+      return 0;
+    });
+    if (restoredCount > 0) console.log(`[persistence] restored ${restoredCount} active room(s)`);
   }
-  const rooms = new RoomManager(persistence);
 
   // Production single-container SPA serving (M10): serve apps/web/dist when built & present.
   const webDistDir = resolve(process.cwd(), process.env.WEB_DIST_DIR ?? '../web/dist');
@@ -359,6 +365,21 @@ export async function createServer(opts?: { publicOrigin?: string; corsOrigin?: 
         });
       }),
     );
+
+    socket.on(
+      'game:reorderHand',
+      wrapHandler((raw) => {
+        const p = ReorderHandPayloadSchema.safeParse(raw);
+        if (!p.success) return { ok: false, code: 'INVALID_PAYLOAD', message: 'Payload không hợp lệ.' };
+        return room.reorderHand(playerId, p.data.cardIds);
+      }),
+    );
+
+    socket.on('game:activity', () => {
+      void room.enqueue(() => {
+        room.markActivity(playerId);
+      });
+    });
 
     socket.on('disconnect', () => {
       void room.enqueue(() => {

@@ -164,6 +164,10 @@ export const ChooseDiscardPayloadSchema = CommandEnvelopeBase.extend({
   cardId: z.string().min(1),
 });
 
+export const ReorderHandPayloadSchema = z.object({
+  cardIds: z.array(z.string().min(1)).min(1),
+});
+
 export type PlayCardsPayload = z.infer<typeof PlayCardsPayloadSchema>;
 export type NopePayload = z.infer<typeof NopePayloadSchema>;
 export type PassPayload = z.infer<typeof PassPayloadSchema>;

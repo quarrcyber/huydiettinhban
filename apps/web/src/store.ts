@@ -26,6 +26,8 @@ interface State {
   passedFor: string | null;
   toasts: Toast[];
   fx: Fx | null;
+  /** Increments when the Pair target shuffles their hand while you are picking. */
+  targetShuffleSeq: number;
 
   navigate(path: string, replace?: boolean): void;
   connect(code: string, session: StoredSession): void;
@@ -54,6 +56,7 @@ export const useGame = create<State>((set, get) => ({
   passedFor: null,
   toasts: [],
   fx: null,
+  targetShuffleSeq: 0,
 
   navigate(path, replace = false) {
     if (replace) window.history.replaceState(null, '', path);
@@ -64,7 +67,7 @@ export const useGame = create<State>((set, get) => ({
   connect(code, session) {
     get().disconnect();
     set({ connection: 'connecting' });
-    const s = io({ auth: { roomCode: code, sessionToken: session.sessionToken }, transports: ['websocket', 'polling'] });
+    const s = io({ auth: { roomCode: code, sessionToken: session.sessionToken }, transports: ['polling', 'websocket'] });
     socket = s;
 
     s.on('connect', () => {
@@ -93,6 +96,7 @@ export const useGame = create<State>((set, get) => ({
       set({ room });
     });
     s.on('game:update', (packet: GameUpdatePacket) => {
+      touchSession(code);
       const room = get().room;
       if (!room) return;
       set({
@@ -107,6 +111,9 @@ export const useGame = create<State>((set, get) => ({
     s.on('session:replaced', () => {
       set({ connection: 'replaced' });
       s.disconnect();
+    });
+    s.on('hand:shuffled', () => {
+      set((st) => ({ targetShuffleSeq: st.targetShuffleSeq + 1 }));
     });
     s.on('room:kicked', () => {
       clearSession(code);
@@ -191,6 +198,9 @@ function handleEvents(events: DomainEvent[], room: RoomView, set: Setter, get: (
         break;
       case 'effect:future':
         set({ future: p.cardTypes as CardType[] });
+        break;
+      case 'effect:pair_prompt':
+        set({ targetShuffleSeq: 0 });
         break;
       case 'card:drawn':
         get().toast(`Bạn bốc được ${cardName((p.card as { type: CardType }).type)}`);

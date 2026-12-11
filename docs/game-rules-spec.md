@@ -1,95 +1,102 @@
-# Exploding Kittens Online: Game Rules Specification v1.0
+# Exploding Kittens Online — Game Rules Specification (v2.0)
 
-Trạng thái: **ĐÃ XÁC NHẬN** (2026-12-11), duyệt theo báo cáo giai đoạn 1.
-Nguồn: [R1] The Rules – Original Edition (VN), [R2] Field Guide (VN). [ĐX] là quyết định đã duyệt cho các điểm luật không nói rõ.
+Tài liệu đặc tả luật chơi đã chốt và đồng bộ 100% với mã nguồn `@ek/engine` và `@ek/server`.
 
-## 1. Bộ bài Original (56 lá)
+---
 
-| cardType | Tên VN/EN | SL | Biểu tượng |
-|---|---|---|---|
-| `exploding_kitten` | Exploding Kitten | 4 | bomb |
-| `defuse` | Defuse | 6 | defuse |
-| `nope` | Nope | 5 | nope |
-| `see_the_future` | See the Future | 5 | see_the_future |
-| `skip` | Skip | 4 | skip |
-| `attack` | Attack | 4 | attack |
-| `shuffle` | Shuffle | 4 | shuffle |
-| `favor` | Favor | 4 | favor |
-| `cat_tacocat` | Tacocat | 4 | tacocat |
-| `cat_cattermelon` | Cattermelon | 4 | cattermelon |
-| `cat_hairy_potato_cat` | Hairy Potato Cat | 4 | hairy_potato_cat |
-| `cat_rainbow_ralphing_cat` | Rainbow-Ralphing Cat | 4 | rainbow_ralphing_cat |
-| `cat_beard_cat` | Beard Cat | 4 | beard_cat |
+## 1. Bộ bài Original Edition (56 lá)
 
-Mỗi `cardType` có đúng một biểu tượng. Các combo xét "cùng biểu tượng" theo `cardType`.
+| Loại lá (`CardType`) | Tên tiếng Việt | SL / bộ | Đánh lẻ | Bị Nope | Dùng trong Combo |
+|---|---|---:|:---:|:---:|:---:|
+| `exploding_kitten` | Mèo Nổ | 4 | ❌ | ❌ | ❌ |
+| `defuse` | Gỡ Bom | 6 | ❌ *(chỉ khi bốc Mèo Nổ)* | ❌ | ❌ |
+| `nope` | Nope | 5 | ❌ *(chỉ trong cửa sổ Nope)* | ✅ | ❌ |
+| `see_the_future` | Nhìn Tương Lai | 5 | ✅ | ✅ | ❌ |
+| `skip` | Bỏ Lượt | 4 | ✅ | ✅ | ❌ |
+| `attack` | Tấn Công | 4 | ✅ | ✅ | ❌ |
+| `shuffle` | Xào Bài | 4 | ✅ | ✅ | ❌ |
+| `favor` | Nhờ Vả | 4 | ✅ | ✅ | ✅ |
+| `cat_tacocat` | Tacocat | 4 | ❌ | – | ✅ |
+| `cat_cattermelon` | Cattermelon | 4 | ❌ | – | ✅ |
+| `cat_hairy_potato_cat` | Mèo Khoai Tây Nhiều Lông | 4 | ❌ | – | ✅ |
+| `cat_rainbow_ralphing_cat` | Mèo Nôn Cầu Vồng | 4 | ❌ | – | ✅ |
+| `cat_beard_cat` | Mèo Có Râu | 4 | ❌ | – | ✅ |
 
-## 2. Rule Profiles
+---
 
-| Profile | Số người | Bộ bài | Trạng thái |
-|---|---|---|---|
-| `original-1deck` | 2–5 | 1 × 56 | Luật chính thức [R1] |
-| `original-2deck` | 6–9 | 2 × 56 (112) | Có căn cứ ở ghi chú gộp bộ của [R1]. Cách chia là [ĐX] |
-| `house-10p` | 10 | 2 × 56 + 1 EK (dùng lại tranh) | **Luật nhà** [ĐX], phải gắn nhãn trong lobby |
+## 2. Quy mô phòng & Hồ sơ bộ bài (`RuleProfile`)
 
-Hệ số chung: `initialHandSize = 4`, `defusePerPlayer = 1`, `attackStacking = false`.
+Phòng hỗ trợ **2–9 người chơi** (tối đa 9 người):
 
-## 3. Chuẩn bị ván
-1. Rút toàn bộ EK và Defuse ra khỏi bộ bài.
-2. Xào phần còn lại, chia `initialHandSize` (4) lá cho mỗi người.
-3. Mỗi người nhận 1 Defuse.
-4. Cho EK vào chồng bài với số lượng bằng `n − 1`. EK thừa bị loại khỏi ván.
-5. Cho Defuse còn lại vào chồng bài. **Riêng n = 2:** tối đa 2 Defuse, phần thừa bị loại [R1]. Profile 2 bộ: cho hết Defuse còn lại [ĐX].
-6. Xào lại chồng bài.
-7. Người đi đầu được chọn ngẫu nhiên, Host có thể đổi trước khi bắt đầu [ĐX]. Lượt đi theo chiều kim đồng hồ, tức thứ tự chỗ ngồi tăng dần.
+| Profile ID | Số người | Số bộ Original | Tổng lá | Defuse thừa tối đa vào chồng rút |
+|---|---:|---:|---:|---:|
+| `original-1deck` | 2–5 | 1 bộ | 56 | 2 *(5 người thừa 1 → trộn 1)* |
+| `original-2deck` | 6–9 | 2 bộ kết hợp | 112 | 4 *(9 người thừa 3 → trộn 3)* |
 
-## 4. Lượt chơi
-- Mỗi người có `turnsRemaining`, bình thường bằng 1.
-- Trong lượt: đánh 0 hoặc nhiều lá đơn hoặc combo, sau đó **bốc 1 lá**.
-- Các hành động trừ 1 vào `turnsRemaining`: bốc bài, Skip đã được xử lý, bốc EK rồi Defuse thành công.
-- Khi `turnsRemaining` về 0 thì chuyển sang người còn sống kế tiếp.
-- Không giới hạn số lá trên tay. Số lá trong chồng bài là thông tin công khai.
+---
 
-## 5. Hiệu ứng lá
+## 3. Chia bài khởi tạo (7 + 1 = 8 lá/người)
 
-| Lá | Hiệu ứng | Có bị Nope không |
-|---|---|---|
-| EK | Lật ra ngay khi bốc. Có Defuse thì xử lý theo Defuse, không có thì bị loại. | Không |
-| Defuse | Chỉ đánh được ngay sau khi bốc EK. Người chơi chọn vị trí `0..deckSize` để đặt EK lại (0 là trên cùng). Vị trí giữ bí mật với người khác. | Không |
-| Attack | Đặt `turnsRemaining` của mình về 0, không phải bốc. Người kế tiếp có `turnsRemaining = 2`, kể cả khi người đánh Attack đang bị Attack (**không cộng dồn**). | Có |
-| Skip | `turnsRemaining − 1`, không phải bốc. | Có |
-| Favor | Chọn mục tiêu là người còn sống và đang có bài. Mục tiêu tự chọn 1 lá để đưa. | Có |
-| Shuffle | Xào ngẫu nhiên chồng bài, dùng CSPRNG phía server. | Có |
-| See the Future | Chỉ người đánh được xem tối đa 3 lá trên cùng (ít hơn nếu chồng bài còn dưới 3 lá). | Có |
-| Nope | Hủy hành động đang chờ xử lý. Nope được một lá Nope khác. Đánh được ngoài lượt của mình. | Có (bởi Nope) |
-| Cat | Không có tác dụng khi đánh lẻ, nên **không cho đánh lẻ**. | – |
+1. Rút hết toàn bộ `exploding_kitten` và `defuse` ra khỏi bộ bài.
+2. Phát mỗi người **1 Defuse**.
+3. Xáo phần bài còn lại, chia mỗi người **7 lá úp** → mỗi người cầm **8 lá** trên tay.
+4. Trộn số Defuse thừa vào chồng rút theo giới hạn profile (`1 bộ`: tối đa 2; `2 bộ`: tối đa 4); cất phần dư.
+5. Cho vào chồng rút số `exploding_kitten` bằng **`số người chơi − 1`**; cất phần dư.
+6. Xáo kỹ chồng rút. Người đi trước mặc định ngẫu nhiên (chủ phòng có thể chỉ định trước trong Lobby).
 
-## 6. Combo
-Mọi `cardType` trừ EK đều dùng được trong combo. Khi đánh dạng combo, lá bỏ qua hiệu ứng in trên lá.
-- **Đôi** (2 lá cùng `cardType`): rút ngẫu nhiên 1 lá từ tay mục tiêu.
-- **Bộ 3** (3 lá cùng `cardType`): gọi tên 1 `cardType`. Mục tiêu có lá đó thì phải đưa 1 lá, không có thì bạn không nhận gì.
-- **Bộ 5** (5 lá có 5 `cardType` khác nhau): xem chồng bỏ và lấy 1 lá bất kỳ. EK không bao giờ nằm trong chồng bỏ.
-- Mục tiêu của Đôi, Bộ 3, Favor phải là người khác, còn sống, và có ít nhất 1 lá.
-- UI phải tách rõ "đánh Nope" với "đánh Đôi Nope".
+### Bảng kiểm chứng cho 1 bộ Original (2–5 người)
+| Số người | Defuse trộn vào bộ | Mèo Nổ trộn vào bộ | Chồng rút lúc bắt đầu |
+|---:|---:|---:|---:|
+| 2 | 2 | 1 | **35 lá** |
+| 3 | 2 | 2 | **29 lá** |
+| 4 | 2 | 3 | **23 lá** |
+| 5 | 1 | 4 | **16 lá** |
 
-## 7. Nope và cửa sổ phản hồi
-- Mọi hành động có thể bị Nope (lá đơn hoặc combo) đều mở một **ReactionWindow** dài `nopeWindowMs = 4000`.
-- Mỗi lá Nope hợp lệ đánh ra sẽ làm cửa sổ đếm lại từ đầu.
-- Server xử lý Nope theo thứ tự nhận được.
-- Cửa sổ đóng sớm nếu mọi người có quyền đánh Nope đều đã bấm Pass, hoặc không ai còn Nope trên tay. Server không tiết lộ ai đang có Nope; với người không có Nope, client tự gửi Pass sau một khoảng trễ ngẫu nhiên để không lộ thông tin.
-- Khi cửa sổ đóng: số Nope **chẵn** thì hiệu ứng được xử lý, số Nope **lẻ** thì hành động bị hủy.
-- Mọi lá đã đánh đều vào chồng bỏ dù hành động có bị hủy hay không.
-- Người đánh một Attack bị Nope vẫn ở trong lượt của mình.
-- Người đã bị loại không được đánh Nope.
+---
 
-## 8. Bị loại và thắng
-- Người bị loại: lá EK bị **loại khỏi ván** (đặt trước mặt người đó), các lá còn lại trên tay **vào chồng bỏ**.
-- Khi chỉ còn 1 người sống thì người đó thắng.
+## 4. Cấu trúc lượt & Hiệu ứng lá bài
 
-## 9. Timeout và mất kết nối (luật sản phẩm, có thể chỉnh)
+- Không giới hạn số lá trên tay; hết bài trên tay vẫn bốc bình thường ở lượt kế tiếp.
+- **Attack (cộng dồn):**
+  - Đang đi lượt bình thường → kết thúc lượt, người kế tiếp phải đi **2 lượt**.
+  - Đang bị Attack (`underAttack = true`) → kết thúc mọi lượt của mình, người kế tiếp đi **`số lượt chưa đi + 2`** (vd: bị 2 lượt đánh Attack ngay → **4 lượt**; đi xong 1 lượt còn 1 lượt rồi đánh Attack → **3 lượt**).
+- **Skip:** Kết thúc **1 lượt** mà không phải bốc bài (muốn thoát 2 lượt Attack cần 2 lá Skip).
+- **Shuffle:** Xào ngẫu nhiên chồng bài rút.
+- **See the Future:** Bí mật xem tối đa 3 lá trên cùng chồng bài rút.
+- **Favor (1 lá đánh lẻ):** Chọn 1 đối thủ còn bài; đối thủ tự chọn 1 lá trên tay đưa cho bạn trong **50 giây** (hết giờ tự lấy ngẫu nhiên).
+- **Defuse:** Tự kích hoạt khi bốc phải Mèo Nổ. Người chơi nhập vị trí nguyên `1 … deckCount + 1` (`1` = trên cùng) và bấm **Đặt** trong **50 giây** (hết giờ đặt ngẫu nhiên). Không bị Nope.
 
-| Tham số | Mặc định |
-|---|---|
-| `turnTimeoutMs` (hết giờ thì tự bốc) | 60 000 |
-| `responseTimeoutMs` (Favor, đặt EK, chọn lá Bộ 5) | 30 000. Hết giờ thì chọn ngẫu nhiên: Favor đưa lá ngẫu nhiên, EK đặt vào vị trí ngẫu nhiên. |
-| `disconnectGraceMs` (đang mất kết nối thì rút ngắn timeout về mức này) | 15 000 |
-| `disconnectEliminateMs` (mất kết nối quá lâu thì xử như bị loại) | 300 000 |
+---
+
+## 5. Combo đặc biệt (chỉ áp dụng cho 5 loại lá Mèo + `Favor`)
+
+Các lá chức năng khác (`Skip`, `Attack`, `Shuffle`, `See the Future`, `Nope`, `Defuse`) **không** được dùng trong combo.
+
+- **Đôi (2 lá giống nhau — gồm cả 2 lá `Favor`):** Chọn 1 đối thủ còn bài → sau cửa sổ Nope, người đánh nhìn số lá bài úp của đối thủ và tự chọn 1 vị trí trong **50 giây** (hết giờ chọn ngẫu nhiên). Trong lúc đang bị chọn, đối thủ **vẫn có thể bấm Xáo tay hoặc kéo đổi vị trí bài thật trên server**.
+- **Bộ 3 (3 lá giống nhau — gồm cả 3 lá `Favor`):** Chọn 1 đối thủ và gọi tên 1 loại lá (trừ Mèo Nổ). Nếu đối thủ có → đối thủ đưa đúng lá đó trong **50 giây** (hết giờ tự lấy). Nếu đối thủ **không có** → tự động lấy **ngẫu nhiên 1 lá** trên tay họ.
+- **Combo 5 lá khác nhau:** 5 lá khác loại hoàn toàn thuộc nhóm **5 loại Mèo + `Favor`** → chọn lấy 1 lá bất kỳ từ chồng bỏ (không được lấy lại 1 trong 5 lá vừa đánh) trong **50 giây**.
+
+---
+
+## 6. Quy tắc Nope
+
+- Mọi lá đã đánh đều vào chồng bỏ kể cả khi bị Nope.
+- Cửa sổ `ReactionWindow` (**4 giây**, reset mỗi khi có Nope mới) **luôn mở** cho mọi hành động nopeable để không tiết lộ ai đang cầm Nope.
+- **Không thể tự Nope** hành động / lá Nope ngay trước đó của chính mình.
+- Tổng số Nope **lẻ** → hủy hiệu ứng; **chẵn** (Yup!) → hiệu ứng diễn ra bình thường.
+- Không thể Nope `Exploding Kitten` hoặc `Defuse`.
+
+---
+
+## 7. Timeout, AFK, Disconnect & Phòng chờ
+
+| Tham số | Giá trị | Hành vi |
+|---|---:|---|
+| Thời gian 1 lượt (`turnTimeoutMs`) | 60 giây | Hết giờ tự động bốc bài và tăng bộ đếm AFK |
+| Loại do AFK (3 lượt liên tiếp) | 3 lượt | Hết giờ 3 lượt liên tiếp → bị loại (`afk`), bài trên tay vào chồng bỏ, rút 1 Mèo Nổ khỏi chồng rút (giữ nguyên thứ tự các lá còn lại). Mọi thao tác chủ động (kể cả bấm chọn / xáo bài trên tay) đều reset bộ đếm về 0. |
+| Thời gian phản hồi (`responseTimeoutMs`) | 50 giây | Áp dụng cho Defuse, Favor, Đôi (chọn bài úp), Bộ 3 (đưa lá), Bộ 5 (chọn chồng bỏ) |
+| Cửa sổ Nope (`nopeWindowMs`) | 4 giây | Reset mỗi khi có Nope mới |
+| Session thiết bị (sliding TTL) | 10 phút | Gia hạn liên tục khi chơi và tính đủ 10 phút kể từ lúc disconnect |
+| Chuyển quyền Host | 30 giây | Tự chuyển Host cho người kết nối vào sớm nhất nếu Host mất kết nối quá 30s |
+| Hủy phòng khi còn 1 người | 10 phút / Ngay lập tức | Disconnect còn ≤ 1 người chờ 10 phút rồi hủy phòng; chủ động bấm Rời phòng giữa trận còn ≤ 1 người thì hủy ngay |
+| Vào phòng giữa trận & Chết sớm | Cho phép | Người mới vào phòng đang chạy ngồi chờ ở Lobby cho ván sau; người bị loại khi còn ≥ 2 người sống có thể chọn **Ngồi xem tiếp** (có nút **Trở lại phòng**) hoặc **Trở lại phòng** ngay. |
