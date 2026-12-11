@@ -1,0 +1,636 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { ArrowLeft, Eye, History, Hourglass, Layers, LogOut, Shuffle, Skull, WifiOff } from 'lucide-react';
+import { ALL_CARD_TYPES, cardDef, isComboEligible, type Card, type CardType, type PlayerView } from '@ek/engine';
+import type { RoomView } from '@ek/protocol';
+import { CardView } from '../components/CardView';
+import { Modal } from '../components/ui';
+import { cardName, formatPlayedLabel } from '../lib/cards';
+import { formatHistory } from '../lib/history';
+import { secondsLeft, useNow } from '../lib/time';
+import { useGame } from '../store';
+
+type Play =
+  | { kind: 'single'; needsTarget: boolean }
+  | { kind: 'pair' }
+  | { kind: 'triple' }
+  | { kind: 'five' };
+
+/** Mirrors the engine's buildEffect so the UI only offers legal plays; the server still decides. */
+function classify(cards: Card[]): Play | null {
+  const n = cards.length;
+  if (n === 0) return null;
+  const types = new Set(cards.map((c) => c.type));
+  if (types.has('exploding_kitten')) return null;
+  if (n === 1) {
+    const t = cards[0]!.type;
+    return cardDef(t).playableAlone ? { kind: 'single', needsTarget: t === 'favor' } : null;
+  }
+  if (n === 2 && types.size === 1 && cards.every((c) => isComboEligible(c.type))) return { kind: 'pair' };
+  if (n === 3 && types.size === 1 && cards.every((c) => isComboEligible(c.type))) return { kind: 'triple' };
+  if (n === 5 && types.size === 5 && cards.every((c) => isComboEligible(c.type))) return { kind: 'five' };
+  return null;
+}
+
+const PLAY_LABEL: Record<Play['kind'], string> = { single: 'Đánh', pair: 'Đánh Đôi', triple: 'Đánh Bộ 3', five: 'Đánh Bộ 5' };
+
+export function GameBoard({ room }: { room: RoomView }) {
+  const game = room.game!;
+  const { command, emit, navigate, disconnect, future, dismissFuture, passedFor, markPassed } = useGame();
+  const now = useNow();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [handOrder, setHandOrder] = useState<string[]>([]);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [step, setStep] = useState<'none' | 'target' | 'name'>('none');
+  const [targetId, setTargetId] = useState<string | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [showDiscard, setShowDiscard] = useState(false);
+  const [spectating, setSpectating] = useState(false);
+
+  const me = game.players.find((p) => p.id === game.youId);
+  const alive = me?.alive ?? false;
+  const aliveCount = game.players.filter((p) => p.alive).length;
+  const canReturnEarly = !alive && aliveCount >= 2;
+  const myTurn = game.currentPlayerId === game.youId && game.phase === 'AwaitingAction' && alive;
+  const nameOf = (id: unknown) => game.players.find((p) => p.id === id)?.nickname ?? '?';
+
+  // Keep player's custom hand order synced with server hand.
+  useEffect(() => {
+    const ids = game.yourHand.map((c) => c.id);
+    const idSet = new Set(ids);
+    setHandOrder((prev) => {
+      const kept = prev.filter((id) => idSet.has(id));
+      const keptSet = new Set(kept);
+      const added = ids.filter((id) => !keptSet.has(id));
+      const next = [...kept, ...added];
+      if (next.length === prev.length && next.every((v, i) => v === prev[i])) return prev;
+      return next;
+    });
+  }, [game.yourHand]);
+
+  const hand = useMemo(() => {
+    const byId = new Map(game.yourHand.map((c) => [c.id, c]));
+    const ordered: Card[] = [];
+    for (const id of handOrder) {
+      const c = byId.get(id);
+      if (c) ordered.push(c);
+    }
+    for (const c of game.yourHand) {
+      if (!handOrder.includes(c.id)) ordered.push(c);
+    }
+    return ordered;
+  }, [game.yourHand, handOrder]);
+
+  function shuffleHand() {
+    setHandOrder((prev) => {
+      const arr = (prev.length ? prev : game.yourHand.map((c) => c.id)).slice();
+      for (let i = arr.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = arr[i]!;
+        arr[i] = arr[j]!;
+        arr[j] = tmp;
+      }
+      return arr;
+    });
+  }
+
+  function reorderHand(fromId: string, toId: string) {
+    if (fromId === toId) return;
+    setHandOrder((prev) => {
+      const arr = (prev.length ? prev : game.yourHand.map((c) => c.id)).slice();
+      const fromIdx = arr.indexOf(fromId);
+      const toIdx = arr.indexOf(toId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const [moved] = arr.splice(fromIdx, 1);
+      if (!moved) return prev;
+      arr.splice(toIdx, 0, moved);
+      return arr;
+    });
+  }
+
+  // Drop selections for cards that left the hand.
+  const selCards = selected.map((id) => hand.find((c) => c.id === id)).filter((c): c is Card => !!c);
+  const play = myTurn ? classify(selCards) : null;
+  const needsTarget = play && (play.kind === 'pair' || play.kind === 'triple' || (play.kind === 'single' && play.needsTarget));
+  const targets = game.players.filter((p) => p.id !== game.youId && p.alive && p.handCount > 0);
+
+  function toggle(id: string) {
+    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  }
+
+  async function send(target: string | null, namedType?: CardType) {
+    const res = await command('game:playCards', {
+      cardIds: selCards.map((c) => c.id),
+      ...(target ? { targetId: target } : {}),
+      ...(namedType ? { namedType } : {}),
+    });
+    setStep('none');
+    setTargetId(null);
+    if (res.ok) setSelected([]);
+  }
+
+  function startPlay() {
+    if (!play) return;
+    if (needsTarget) setStep('target');
+    else void send(null);
+  }
+
+  function pickTarget(id: string) {
+    if (play?.kind === 'triple') {
+      setTargetId(id);
+      setStep('name');
+    } else void send(id);
+  }
+
+  async function returnToLobby() {
+    const res = await emit('room:returnLobby');
+    if (!res.ok) useGame.getState().toast(res.message, 'error');
+  }
+
+  async function leave() {
+    if (!window.confirm('Rời trận đồng nghĩa với bị loại. Bạn chắc chứ?')) return;
+    await emit('room:leave');
+    disconnect();
+    navigate('/');
+  }
+
+  const historyLines = useMemo(
+    () =>
+      game.history
+        .map((h) => ({ key: `${h.version}-${h.type}-${h.at}`, text: formatHistory(h, nameOf) }))
+        .filter((h): h is { key: string; text: string } => h.text !== null)
+        .reverse(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [game.history],
+  );
+
+  const lastDiscardCards = useMemo(() => latestDiscardGroup(game), [game]);
+  const turnLeft = secondsLeft(game.turnEndsAt, now);
+  const current = game.players.find((p) => p.id === game.currentPlayerId);
+  const lastSelected = selCards[selCards.length - 1];
+
+  return (
+    <div className="board">
+      <header className="board__top">
+        <span className="code-chip">{room.roomCode}</span>
+        <div className="row">
+          <button type="button" className="icon-btn board__history-btn" onClick={() => setShowHistory(true)} aria-label="Lịch sử">
+            <History size={20} />
+          </button>
+          <button type="button" className="icon-btn" onClick={leave} aria-label="Rời trận">
+            <LogOut size={20} />
+          </button>
+        </div>
+      </header>
+
+      <section className="opponents" aria-label="Người chơi">
+        {game.players
+          .filter((p) => p.id !== game.youId)
+          .map((p) => (
+            <Seat key={p.id} p={p} game={game} />
+          ))}
+      </section>
+
+      <section className="table">
+        <div className="table__status">
+          {game.phase === 'AwaitingAction' && current && (
+            <p>
+              {current.id === game.youId ? <strong>Lượt của bạn</strong> : <>Lượt của <strong>{current.nickname}</strong></>}
+              {current.turnsRemaining > 1 && <span className="badge badge--warn">×{current.turnsRemaining}</span>}
+              {turnLeft !== null && <span className="timer">{turnLeft}s</span>}
+            </p>
+          )}
+          {game.phase === 'AwaitingInput' && game.awaiting && !game.awaiting.isMine && (
+            <p>
+              <Hourglass size={16} /> Đang chờ <strong>{nameOf(game.awaiting.playerId)}</strong>…
+            </p>
+          )}
+        </div>
+
+        <div className="table__piles">
+          <button
+            type="button"
+            className={`pile pile--deck${myTurn ? ' pile--active' : ''}`}
+            disabled={!myTurn}
+            onClick={() => command('game:draw')}
+            aria-label={`Bốc bài, còn ${game.deckCount} lá`}
+          >
+            <CardView faceDown size="lg" />
+            <span className="pile__count">
+              <Layers size={14} /> {game.deckCount}
+            </span>
+            {myTurn && <span className="pile__hint">Bốc bài</span>}
+          </button>
+
+          <button type="button" className="pile pile--discard" onClick={() => setShowDiscard(true)} aria-label="Xem chồng bỏ">
+            {lastDiscardCards.length > 0 ? (
+              <div className={`discard-fan${lastDiscardCards.length >= 4 ? ' discard-fan--wide' : ''}`}>
+                {lastDiscardCards.map((c, i) => {
+                  const mid = (lastDiscardCards.length - 1) / 2;
+                  const angle = (i - mid) * 3.5;
+                  return (
+                    <div
+                      key={c.id}
+                      className="discard-fan__item"
+                      style={{ transform: `rotate(${angle}deg)`, zIndex: i + 1 }}
+                    >
+                      <CardView type={c.type} cardId={c.id} size="lg" />
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="card card--lg card--empty">Chồng bỏ</div>
+            )}
+            <span className="pile__count">{game.discard.length}</span>
+          </button>
+        </div>
+
+        {game.phase === 'ReactionWindow' && game.pending && game.reaction && (
+          <ReactionBar
+            game={game}
+            alive={alive}
+            nameOf={nameOf}
+            now={now}
+            passed={passedFor === `${game.pending.actorId}-${game.reaction.endsAt}`}
+            onPass={async () => {
+              markPassed(`${game.pending!.actorId}-${game.reaction!.endsAt}`);
+              await command('game:pass');
+            }}
+            onNope={async () => {
+              const nope = hand.find((c) => c.type === 'nope');
+              if (nope) await command('game:nope', { cardId: nope.id });
+            }}
+          />
+        )}
+      </section>
+
+      <aside className="history" aria-label="Lịch sử hành động">
+        <h2>Diễn biến</h2>
+        <HistoryList lines={historyLines} />
+      </aside>
+
+      <section className="hand-area">
+        {!alive && (
+          <div className="spectator">
+            <span>
+              <Skull size={16} /> Bạn đã bị loại · Đang xem trận
+            </span>
+            {canReturnEarly && (
+              <button type="button" className="btn btn--primary" onClick={returnToLobby}>
+                <ArrowLeft size={16} /> Trở lại phòng
+              </button>
+            )}
+          </div>
+        )}
+        <div className="action-bar">
+          <span className="action-bar__info">
+            {lastSelected ? `${cardName(lastSelected.type)}: ${cardDef(lastSelected.type).description}` : myTurn ? 'Chọn lá để đánh, hoặc bốc bài để kết thúc lượt.' : ''}
+          </span>
+          {hand.length > 1 && (
+            <button type="button" className="btn btn--ghost" onClick={shuffleHand} title="Xáo thứ tự bài trên tay">
+              <Shuffle size={16} /> Xáo tay
+            </button>
+          )}
+          {myTurn && (
+            <button type="button" className="btn btn--primary" disabled={!play} onClick={startPlay}>
+              {play ? PLAY_LABEL[play.kind] : selCards.length ? 'Không hợp lệ' : 'Đánh'}
+            </button>
+          )}
+          {selCards.length > 0 && (
+            <button type="button" className="btn btn--ghost" onClick={() => setSelected([])}>
+              Bỏ chọn
+            </button>
+          )}
+        </div>
+        <div className="hand" role="group" aria-label="Bài trên tay (kéo thả để sắp xếp)">
+          {hand.map((c) => (
+            <div
+              key={c.id}
+              className={`hand-slot${selected.includes(c.id) ? ' hand-slot--selected' : ''}${dragId === c.id ? ' hand-slot--dragging' : ''}${dragOverId === c.id && dragId !== c.id ? ' hand-slot--over' : ''}`}
+              draggable
+              onDragStart={(e) => {
+                setDragId(c.id);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', c.id);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (dragOverId !== c.id) setDragOverId(c.id);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const from = dragId ?? e.dataTransfer.getData('text/plain');
+                if (from) reorderHand(from, c.id);
+                setDragId(null);
+                setDragOverId(null);
+              }}
+              onDragEnd={() => {
+                setDragId(null);
+                setDragOverId(null);
+              }}
+            >
+              <CardView type={c.type} cardId={c.id} selected={selected.includes(c.id)} onClick={() => toggle(c.id)} />
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* ---- Modals ---- */}
+      {step === 'target' && (
+        <Modal title="Chọn người chơi" onClose={() => setStep('none')}>
+          <div className="choice-list">
+            {targets.length === 0 && <p className="muted">Không ai còn bài để chọn.</p>}
+            {targets.map((p) => (
+              <button key={p.id} type="button" className="btn btn--block" onClick={() => pickTarget(p.id)}>
+                {p.nickname} <span className="muted">· {p.handCount} lá</span>
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
+
+      {step === 'name' && targetId && (
+        <Modal title={`Gọi tên lá muốn lấy của ${nameOf(targetId)}`} onClose={() => setStep('none')}>
+          <div className="card-grid">
+            {ALL_CARD_TYPES.filter((t) => t !== 'exploding_kitten').map((t) => (
+              <CardView key={t} type={t} size="sm" onClick={() => send(targetId, t)} />
+            ))}
+          </div>
+        </Modal>
+      )}
+
+      {game.awaiting?.isMine && game.awaiting.kind === 'defuse_place' && (
+        <DefuseModal deckCount={game.deckCount} endsAt={game.inputEndsAt} now={now} onPlace={(index) => command('game:placeKitten', { index })} />
+      )}
+
+      {game.awaiting?.isMine && game.awaiting.kind === 'favor_give' && (
+        <Modal title={`Chọn 1 lá đưa cho ${nameOf(game.awaiting.requesterId ?? lastFavorRequester(game))}`}>
+          <Countdown endsAt={game.inputEndsAt} now={now} />
+          <div className="card-grid">
+            {hand.map((c) => (
+              <CardView key={c.id} type={c.type} cardId={c.id} size="sm" onClick={() => command('game:respondFavor', { cardId: c.id })} />
+            ))}
+          </div>
+        </Modal>
+      )}
+
+      {game.awaiting?.isMine && game.awaiting.kind === 'pair_pick' && game.awaiting.targetId && (
+        <Modal title={`Chọn 1 lá úp trên tay ${nameOf(game.awaiting.targetId)}`}>
+          <Countdown endsAt={game.inputEndsAt} now={now} />
+          <div className="card-grid">
+            {Array.from(
+              { length: game.players.find((p) => p.id === game.awaiting?.targetId)?.handCount ?? 0 },
+              (_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  className="face-down-pick"
+                  onClick={() => command('game:pickCard', { index: idx })}
+                  aria-label={`Chọn lá úp số ${idx + 1}`}
+                >
+                  <CardView faceDown size="sm" />
+                  <span className="muted">#{idx + 1}</span>
+                </button>
+              ),
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {game.awaiting?.isMine && game.awaiting.kind === 'triple_give' && game.awaiting.namedType && (
+        <Modal title={`${nameOf(game.awaiting.requesterId)} gọi tên ${cardName(game.awaiting.namedType)}! Hãy đưa lá đó`}>
+          <Countdown endsAt={game.inputEndsAt} now={now} />
+          <div className="card-grid">
+            {hand
+              .filter((c) => c.type === game.awaiting?.namedType)
+              .map((c) => (
+                <CardView key={c.id} type={c.type} cardId={c.id} size="sm" onClick={() => command('game:respondFavor', { cardId: c.id })} />
+              ))}
+          </div>
+        </Modal>
+      )}
+
+      {game.awaiting?.isMine && game.awaiting.kind === 'five_choice' && (
+        <Modal title="Chọn 1 lá bất kỳ từ chồng bỏ">
+          <Countdown endsAt={game.inputEndsAt} now={now} />
+          <div className="card-grid">
+            {game.discard
+              .filter((c) => game.awaiting?.discardChoiceIds?.includes(c.id))
+              .map((c) => (
+                <CardView key={c.id} type={c.type} cardId={c.id} size="sm" onClick={() => command('game:chooseFromDiscard', { cardId: c.id })} />
+              ))}
+          </div>
+        </Modal>
+      )}
+
+      {future && (
+        <Modal title="3 lá trên cùng (trái = trên cùng)" onClose={dismissFuture} footer={<button type="button" className="btn btn--primary" onClick={dismissFuture}>Đã nhớ</button>}>
+          <div className="row center wrap">
+            {future.length === 0 && <p className="muted">Chồng bài đã hết.</p>}
+            {future.map((t, i) => (
+              <div key={i} className="future-slot">
+                <span className="muted">#{i + 1}</span>
+                <CardView type={t} />
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
+
+      {canReturnEarly && !spectating && (
+        <Modal title="Bạn đã nổ tung!">
+          <p className="center muted">
+            Trận đấu vẫn còn {aliveCount} người đang chơi. Bạn muốn ngồi xem tiếp hay trở lại phòng chờ ván mới?
+          </p>
+          <div className="row wrap center">
+            <button type="button" className="btn" onClick={() => setSpectating(true)}>
+              <Eye size={18} /> Ngồi xem tiếp
+            </button>
+            <button type="button" className="btn btn--primary" onClick={returnToLobby}>
+              <ArrowLeft size={18} /> Trở lại phòng
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {showDiscard && (
+        <Modal title={`Chồng bỏ (${game.discard.length} lá)`} onClose={() => setShowDiscard(false)}>
+          <div className="card-grid">
+            {game.discard.length === 0 && <p className="muted">Chưa có lá nào.</p>}
+            {game.discard.slice().reverse().map((c) => (
+              <CardView key={c.id} type={c.type} cardId={c.id} size="sm" />
+            ))}
+          </div>
+        </Modal>
+      )}
+
+      {showHistory && (
+        <Modal title="Diễn biến" onClose={() => setShowHistory(false)}>
+          <HistoryList lines={historyLines} />
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/** Returns all cards from the latest play (1, 2, 3, or 5 cards) still in the discard pile. */
+function latestDiscardGroup(game: PlayerView): Card[] {
+  if (game.discard.length === 0) return [];
+  const byId = new Map(game.discard.map((c) => [c.id, c]));
+  for (let i = game.history.length - 1; i >= 0; i -= 1) {
+    const h = game.history[i]!;
+    if (h.type === 'cards:played' && Array.isArray(h.payload.cardIds)) {
+      const matched = (h.payload.cardIds as string[])
+        .map((id) => byId.get(id))
+        .filter((c): c is Card => !!c);
+      if (matched.length > 0) return matched;
+    }
+    if ((h.type === 'nope:played' || h.type === 'defuse:played') && typeof h.payload.cardId === 'string') {
+      const card = byId.get(h.payload.cardId);
+      if (card) return [card];
+    }
+  }
+  return [game.discard[game.discard.length - 1]!];
+}
+
+/** Favor's requester is the actor of the last public favor effect. */
+function lastFavorRequester(game: PlayerView): string {
+  for (let i = game.history.length - 1; i >= 0; i -= 1) {
+    const h = game.history[i]!;
+    if (h.type === 'effect:favor') return String(h.payload.actorId);
+  }
+  return '';
+}
+
+function Seat({ p, game }: { p: PlayerView['players'][number]; game: PlayerView }) {
+  const isTurn = game.currentPlayerId === p.id && p.alive;
+  const waiting = game.awaiting?.playerId === p.id;
+  return (
+    <div className={`seat${isTurn ? ' seat--turn' : ''}${p.alive ? '' : ' seat--out'}`}>
+      <span className="avatar">{p.alive ? p.nickname.slice(0, 1).toUpperCase() : <Skull size={18} />}</span>
+      <span className="seat__name">{p.nickname}</span>
+      <span className="seat__meta">
+        <Layers size={13} aria-hidden="true" /> {p.handCount}
+        {isTurn && p.turnsRemaining > 1 && <span className="badge badge--warn">×{p.turnsRemaining}</span>}
+        {waiting && <Hourglass size={13} aria-label="Đang chọn" />}
+        {!p.connected && p.alive && <WifiOff size={13} className="bad" aria-label="Mất kết nối" />}
+      </span>
+    </div>
+  );
+}
+
+function ReactionBar(props: {
+  game: PlayerView;
+  alive: boolean;
+  nameOf: (id: unknown) => string;
+  now: number;
+  passed: boolean;
+  onPass: () => void;
+  onNope: () => void;
+}) {
+  const { game, alive, nameOf, now, passed, onPass, onNope } = props;
+  const pending = game.pending!;
+  const reaction = game.reaction!;
+  const left = Math.max(0, reaction.endsAt - now);
+  const hasNope = game.yourHand.some((c) => c.type === 'nope');
+  const isLastActor = pending.lastActorId === game.youId;
+  const isTargeted = pending.targetId === game.youId;
+  const cancelled = pending.nopes % 2 === 1;
+  const playedLabel = formatPlayedLabel(pending.effectKind, pending.cardTypes);
+  return (
+    <div className={`reaction${cancelled ? ' reaction--noped' : ''}`} role="alert">
+      {isTargeted && (
+        <p className="reaction__target">
+          <strong>{nameOf(pending.actorId)}</strong> đã nhắm đến bạn!
+        </p>
+      )}
+      <p>
+        <strong>{nameOf(pending.actorId)}</strong> đánh <strong>{playedLabel}</strong>
+        {pending.targetId && !isTargeted && <> vào <strong>{nameOf(pending.targetId)}</strong></>}
+        {pending.nopes > 0 && <span className="badge">{cancelled ? 'Đang bị NOPE' : 'YUP – vẫn hiệu lực'} ×{pending.nopes}</span>}
+      </p>
+      <div className="reaction__timer">
+        <div className="reaction__fill" style={{ width: `${(left / reaction.ms) * 100}%` }} />
+      </div>
+      {alive && (
+        isLastActor ? (
+          <p className="muted center">Đang chờ người khác phản hồi…</p>
+        ) : (
+          <div className="row center">
+            <button type="button" className="btn btn--nope" disabled={!hasNope} onClick={onNope}>
+              NOPE!
+            </button>
+            <button type="button" className="btn btn--ghost" disabled={passed} onClick={onPass}>
+              {passed ? 'Đã cho qua' : 'Cho qua'}
+            </button>
+          </div>
+        )
+      )}
+    </div>
+  );
+}
+
+function DefuseModal({ deckCount, endsAt, now, onPlace }: { deckCount: number; endsAt: number | null; now: number; onPlace: (i: number) => void }) {
+  const maxPos = deckCount + 1;
+  const [rawPos, setRawPos] = useState('1');
+  const parsed = Number(rawPos);
+  const valid = rawPos.trim() !== '' && Number.isInteger(parsed) && parsed >= 1 && parsed <= maxPos;
+  const hint = !valid
+    ? `Nhập số nguyên từ 1 đến ${maxPos}`
+    : parsed === 1
+      ? 'Vị trí 1: Trên cùng'
+      : parsed === maxPos
+        ? `Vị trí ${maxPos}: Dưới cùng chồng bài`
+        : `Vị trí ${parsed} từ trên xuống`;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!valid) return;
+    onPlace(parsed - 1);
+  }
+
+  return (
+    <Modal title="Gỡ bom thành công! Đặt Mèo Nổ vào đâu?">
+      <Countdown endsAt={endsAt} now={now} />
+      <form className="defuse" onSubmit={submit}>
+        <CardView type="exploding_kitten" />
+        <label className="field defuse__field">
+          <span>Nhập vị trí</span>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={maxPos}
+            step={1}
+            value={rawPos}
+            onChange={(e) => setRawPos(e.target.value)}
+            autoFocus
+          />
+        </label>
+        <p className={valid ? 'center' : 'form-error center'}>{hint}</p>
+        <button type="submit" className="btn btn--primary btn--block" disabled={!valid}>
+          Đặt
+        </button>
+      </form>
+    </Modal>
+  );
+}
+
+function Countdown({ endsAt, now }: { endsAt: number | null; now: number }) {
+  const s = secondsLeft(endsAt, now);
+  if (s === null) return null;
+  return <p className="muted center">Tự chọn ngẫu nhiên sau {s}s</p>;
+}
+
+function HistoryList({ lines }: { lines: Array<{ key: string; text: string }> }) {
+  if (lines.length === 0) return <p className="muted">Chưa có gì.</p>;
+  return (
+    <ol className="history__list">
+      {lines.map((l) => (
+        <li key={l.key}>{l.text}</li>
+      ))}
+    </ol>
+  );
+}

@@ -1,0 +1,670 @@
+import {
+  applyCommand,
+  filterEventsForPlayer,
+  getProfile,
+  nextDeadline,
+  profileForPlayerCount,
+  projectState,
+  setConnected,
+  setupGame,
+  type Command,
+  type DomainEvent,
+  type EngineCtx,
+  type EngineOptions,
+  type GameState,
+} from '@ek/engine';
+import type { AckResponse, EditionId, GameUpdatePacket, LobbyPlayerView, RoomStatus, RoomView } from '@ek/protocol';
+import { cryptoRng, generateSessionToken, hashToken, newId } from './rng.js';
+import type { Persistence } from './db/persistence.js';
+
+export interface SocketSender {
+  id: string;
+  emit(event: string, payload: unknown): void;
+  disconnect(reason?: string): void;
+}
+
+export interface RoomPlayer {
+  id: string;
+  nickname: string;
+  seat: number;
+  isReady: boolean;
+  isConnected: boolean;
+  inLobby: boolean;
+  joinedAt: number;
+  tokenHash: string;
+  socket: SocketSender | null;
+  /** LRU of last 200 commandIds -> cached AckResponse (M3 §4.1). */
+  recentCommands: Map<string, AckResponse>;
+}
+
+const DEFAULT_ENGINE_OPTIONS: EngineOptions = {
+  nopeWindowMs: 4000,
+  responseTimeoutMs: 50_000,
+  turnTimeoutMs: 60_000,
+};
+
+const HOST_TRANSFER_DELAY_MS = 30_000;
+const EMPTY_ROOM_TTL_MS = 10 * 60_000;
+const COMMAND_LRU_LIMIT = 200;
+
+export class RoomActor {
+  readonly id: string = newId();
+  readonly code: string;
+  readonly maxPlayers: number;
+  status: RoomStatus = 'lobby';
+  hostPlayerId: string;
+  firstPlayerId: string | null = null;
+  editions: EditionId[] = ['original'];
+  players: RoomPlayer[] = [];
+  game: GameState | null = null;
+
+  private queue: Promise<void> = Promise.resolve();
+  private gameTimer: ReturnType<typeof setTimeout> | null = null;
+  private hostTransferTimer: ReturnType<typeof setTimeout> | null = null;
+  private emptyRoomTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly onExpired: (code: string) => void;
+  private readonly onSessionRegistered: (tokenHash: string, roomCode: string, playerId: string) => void;
+  private readonly onSessionRevoked: (tokenHash: string) => void;
+  private readonly engineOptions: EngineOptions;
+  private readonly persistence: Persistence | undefined;
+
+  constructor(opts: {
+    code: string;
+    maxPlayers: number;
+    hostNickname: string;
+    onExpired: (code: string) => void;
+    onSessionRegistered: (tokenHash: string, roomCode: string, playerId: string) => void;
+    onSessionRevoked: (tokenHash: string) => void;
+    engineOptions?: EngineOptions;
+    persistence?: Persistence;
+  }) {
+    this.code = opts.code;
+    this.maxPlayers = opts.maxPlayers;
+    this.onExpired = opts.onExpired;
+    this.onSessionRegistered = opts.onSessionRegistered;
+    this.onSessionRevoked = opts.onSessionRevoked;
+    this.engineOptions = opts.engineOptions ?? DEFAULT_ENGINE_OPTIONS;
+    this.persistence = opts.persistence;
+
+    const hostId = newId();
+    const token = generateSessionToken();
+    const tokenHash = hashToken(token);
+    this.hostPlayerId = hostId;
+    this.players.push({
+      id: hostId,
+      nickname: opts.hostNickname.trim(),
+      seat: 0,
+      isReady: true,
+      isConnected: false,
+      inLobby: true,
+      joinedAt: Date.now(),
+      tokenHash,
+      socket: null,
+      recentCommands: new Map(),
+    });
+    this.onSessionRegistered(tokenHash, this.code, hostId);
+    this.initialHostToken = token;
+    this.scheduleEmptyTimerIfNeeded();
+    this.persistRoom();
+  }
+
+  private persistRoom(): void {
+    if (!this.persistence?.enabled) return;
+    void this.persistence
+      .upsertRoom({
+        id: this.id,
+        code: this.code,
+        status: this.status,
+        hostPlayerId: this.hostPlayerId,
+        maxPlayers: this.maxPlayers,
+      })
+      .catch((err: unknown) => console.error('[persistence] upsertRoom failed:', err));
+  }
+
+  /** Exposed only once right after construction for CreateRoomResponse. */
+  private initialHostToken: string | null = null;
+
+  consumeInitialHostCredentials(): { playerId: string; sessionToken: string } {
+    const token = this.initialHostToken;
+    this.initialHostToken = null;
+    if (!token) throw new Error('Initial host credentials already consumed');
+    return { playerId: this.hostPlayerId, sessionToken: token };
+  }
+
+  /** Serializes every mutation in this room so no race conditions can occur (M3 §2). */
+  enqueue<T>(fn: () => T | Promise<T>): Promise<T> {
+    const next = this.queue.then(fn, fn);
+    this.queue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+
+  private nextSeat(): number {
+    const used = new Set(this.players.map((p) => p.seat));
+    for (let s = 0; s < this.maxPlayers; s += 1) {
+      if (!used.has(s)) return s;
+    }
+    return this.players.length;
+  }
+
+  private findNicknameConflict(nickname: string): boolean {
+    const norm = nickname.trim().toLowerCase();
+    return this.players.some((p) => p.nickname.trim().toLowerCase() === norm);
+  }
+
+  private suggestNickname(base: string): string {
+    const clean = base.trim().slice(0, 16);
+    for (let i = 2; i < 100; i += 1) {
+      const candidate = `${clean} (${i})`;
+      if (!this.findNicknameConflict(candidate)) return candidate;
+    }
+    return `${clean}_${Math.floor(Math.random() * 900 + 100)}`;
+  }
+
+  private makeCtx(now = Date.now()): EngineCtx {
+    return {
+      rng: cryptoRng,
+      now,
+      options: this.engineOptions,
+      newId,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Lobby & session lifecycle
+  // -------------------------------------------------------------------------
+
+  joinLobby(nickname: string): AckResponse<{ playerId: string; sessionToken: string; room: RoomView }> {
+    if (this.status === 'playing') {
+      return { ok: false, code: 'GAME_IN_PROGRESS', message: 'Phòng đang trong trận.' };
+    }
+    if (this.players.length >= this.maxPlayers) {
+      return { ok: false, code: 'ROOM_FULL', message: 'Phòng đã đầy.' };
+    }
+    const clean = nickname.trim();
+    if (this.findNicknameConflict(clean)) {
+      return {
+        ok: false,
+        code: 'NICKNAME_TAKEN',
+        message: 'Tên này đã có người dùng trong phòng.',
+        suggestedNickname: this.suggestNickname(clean),
+      };
+    }
+
+    const playerId = newId();
+    const sessionToken = generateSessionToken();
+    const tokenHash = hashToken(sessionToken);
+    this.players.push({
+      id: playerId,
+      nickname: clean,
+      seat: this.nextSeat(),
+      isReady: false,
+      isConnected: false,
+      inLobby: true,
+      joinedAt: Date.now(),
+      tokenHash,
+      socket: null,
+      recentCommands: new Map(),
+    });
+    this.onSessionRegistered(tokenHash, this.code, playerId);
+    this.broadcastRoomState();
+
+    return {
+      ok: true,
+      data: { playerId, sessionToken, room: this.buildRoomView(playerId) },
+    };
+  }
+
+  attachSocket(playerId: string, socket: SocketSender): RoomView | null {
+    const player = this.players.find((p) => p.id === playerId);
+    if (!player) return null;
+
+    if (player.socket && player.socket.id !== socket.id) {
+      player.socket.emit('session:replaced', { reason: 'REPLACED' });
+      player.socket.disconnect('REPLACED');
+    }
+
+    player.socket = socket;
+    player.isConnected = true;
+    this.clearEmptyTimer();
+
+    if (player.id === this.hostPlayerId) {
+      this.clearHostTransferTimer();
+    }
+
+    if (this.game) {
+      this.game = setConnected(this.game, playerId, true);
+    }
+
+    this.broadcastRoomState();
+    return this.buildRoomView(playerId);
+  }
+
+  detachSocket(playerId: string, socketId: string): void {
+    const player = this.players.find((p) => p.id === playerId);
+    if (!player || player.socket?.id !== socketId) return;
+
+    player.socket = null;
+    player.isConnected = false;
+
+    if (this.game) {
+      this.game = setConnected(this.game, playerId, false);
+    }
+
+    if (player.id === this.hostPlayerId) {
+      this.scheduleHostTransfer();
+    }
+
+    this.scheduleEmptyTimerIfNeeded();
+    this.broadcastRoomState();
+  }
+
+  setReady(playerId: string, ready: boolean): AckResponse {
+    const player = this.players.find((p) => p.id === playerId);
+    if (!player) return { ok: false, code: 'UNAUTHORIZED', message: 'Không tìm thấy người chơi.' };
+    if (!player.inLobby) {
+      return { ok: false, code: 'GAME_IN_PROGRESS', message: 'Trận đấu đã bắt đầu.' };
+    }
+    player.isReady = ready;
+    this.broadcastRoomState();
+    return { ok: true };
+  }
+
+  returnToLobby(playerId: string): AckResponse {
+    const player = this.players.find((p) => p.id === playerId);
+    if (!player) return { ok: false, code: 'UNAUTHORIZED', message: 'Không tìm thấy người chơi.' };
+
+    if (this.status === 'playing' && this.game) {
+      const gp = this.game.players.find((p) => p.id === playerId);
+      if (gp && gp.alive) {
+        return { ok: false, code: 'STILL_ALIVE', message: 'Bạn vẫn đang chơi trong trận.' };
+      }
+    }
+
+    player.inLobby = true;
+    player.isReady = player.id === this.hostPlayerId;
+
+    // Once the match is finished and everyone connected is back in lobby, reset room status cleanly.
+    if (this.status === 'finished' && this.players.every((p) => !p.isConnected || p.inLobby)) {
+      this.clearGameTimer();
+      this.game = null;
+      this.status = 'lobby';
+      for (const p of this.players) {
+        p.inLobby = true;
+        p.recentCommands.clear();
+      }
+    }
+
+    this.broadcastRoomState();
+    return { ok: true };
+  }
+
+  setFirstPlayer(actorId: string, firstPlayerId: string | null): AckResponse {
+    if (actorId !== this.hostPlayerId) {
+      return { ok: false, code: 'NOT_HOST', message: 'Chỉ chủ phòng mới chỉnh được người đi trước.' };
+    }
+    if (this.status !== 'lobby') {
+      return { ok: false, code: 'GAME_IN_PROGRESS', message: 'Trận đấu đã bắt đầu.' };
+    }
+    if (firstPlayerId !== null && !this.players.some((p) => p.id === firstPlayerId)) {
+      return { ok: false, code: 'PLAYER_NOT_FOUND', message: 'Người chơi không có trong phòng.' };
+    }
+    this.firstPlayerId = firstPlayerId;
+    this.broadcastRoomState();
+    return { ok: true };
+  }
+
+  setEditions(actorId: string, editions: EditionId[]): AckResponse {
+    if (actorId !== this.hostPlayerId) {
+      return { ok: false, code: 'NOT_HOST', message: 'Chỉ chủ phòng mới chọn được bộ bài.' };
+    }
+    if (this.status === 'playing') {
+      return { ok: false, code: 'GAME_IN_PROGRESS', message: 'Không thể đổi bộ bài khi trận đang diễn ra.' };
+    }
+    this.editions = Array.from(new Set(editions));
+    this.broadcastRoomState();
+    return { ok: true };
+  }
+
+  kickPlayer(actorId: string, targetPlayerId: string): AckResponse {
+    if (actorId !== this.hostPlayerId) {
+      return { ok: false, code: 'NOT_HOST', message: 'Chỉ chủ phòng mới có quyền đuổi người chơi.' };
+    }
+    if (this.status !== 'lobby') {
+      return { ok: false, code: 'GAME_IN_PROGRESS', message: 'Không thể kick khi trận đang diễn ra.' };
+    }
+    if (actorId === targetPlayerId) {
+      return { ok: false, code: 'INVALID_PAYLOAD', message: 'Không thể tự kick chính mình.' };
+    }
+    const idx = this.players.findIndex((p) => p.id === targetPlayerId);
+    if (idx === -1) return { ok: false, code: 'PLAYER_NOT_FOUND', message: 'Không tìm thấy người chơi.' };
+
+    const [removed] = this.players.splice(idx, 1);
+    if (removed) {
+      this.onSessionRevoked(removed.tokenHash);
+      removed.socket?.emit('room:kicked', { roomCode: this.code });
+      removed.socket?.disconnect('KICKED');
+      if (this.firstPlayerId === removed.id) this.firstPlayerId = null;
+    }
+    this.broadcastRoomState();
+    return { ok: true };
+  }
+
+  leaveRoom(playerId: string): AckResponse {
+    const idx = this.players.findIndex((p) => p.id === playerId);
+    if (idx === -1) return { ok: false, code: 'UNAUTHORIZED', message: 'Không tìm thấy người chơi.' };
+
+    const player = this.players[idx]!;
+    if (this.status === 'playing' && this.game) {
+      const res = applyCommand(this.game, { type: 'PLAYER_LEFT', playerId }, this.makeCtx());
+      if (res.ok) {
+        this.game = res.state;
+        this.syncPostCommand(res.events);
+      }
+      player.isConnected = false;
+      player.socket?.disconnect('LEFT');
+      player.socket = null;
+      this.onSessionRevoked(player.tokenHash);
+      if (player.id === this.hostPlayerId) this.transferHostNow();
+      this.scheduleEmptyTimerIfNeeded();
+      return { ok: true };
+    }
+
+    this.players.splice(idx, 1);
+    this.onSessionRevoked(player.tokenHash);
+    player.socket?.disconnect('LEFT');
+    player.socket = null;
+    if (this.firstPlayerId === player.id) this.firstPlayerId = null;
+    if (player.id === this.hostPlayerId) this.transferHostNow();
+    this.scheduleEmptyTimerIfNeeded();
+    this.broadcastRoomState();
+    return { ok: true };
+  }
+
+  startGame(actorId: string): AckResponse {
+    if (actorId !== this.hostPlayerId) {
+      return { ok: false, code: 'NOT_HOST', message: 'Chỉ chủ phòng mới được bắt đầu trận.' };
+    }
+    if (this.status === 'playing') {
+      return { ok: false, code: 'GAME_IN_PROGRESS', message: 'Trận đấu hiện tại chưa kết thúc.' };
+    }
+    if (this.editions.length === 0) {
+      return { ok: false, code: 'NO_EDITION_SELECTED', message: 'Hãy chọn ít nhất 1 bộ bài.' };
+    }
+    if (this.players.length < 2) {
+      return { ok: false, code: 'NOT_ENOUGH_PLAYERS', message: 'Cần ít nhất 2 người chơi.' };
+    }
+    const notInLobby = this.players.some((p) => !p.inLobby);
+    if (notInLobby) {
+      return { ok: false, code: 'PLAYERS_NOT_READY', message: 'Vẫn còn người chơi chưa trở lại phòng chờ.' };
+    }
+    const allReady = this.players.every((p) => p.id === this.hostPlayerId || p.isReady);
+    if (!allReady) {
+      return { ok: false, code: 'PLAYERS_NOT_READY', message: 'Vẫn còn người chơi chưa sẵn sàng.' };
+    }
+
+    const profileId = profileForPlayerCount(this.players.length);
+    if (!profileId) {
+      return { ok: false, code: 'NOT_ENOUGH_PLAYERS', message: 'Số người chơi không được hỗ trợ.' };
+    }
+    const { state, events } = setupGame(
+      {
+        gameId: newId(),
+        profileId,
+        players: this.players
+          .slice()
+          .sort((a, b) => a.seat - b.seat)
+          .map((p) => ({ id: p.id, nickname: p.nickname, seat: p.seat })),
+        firstPlayerId: this.firstPlayerId ?? undefined,
+      },
+      this.makeCtx(),
+    );
+
+    for (const p of this.players) {
+      p.inLobby = false;
+      p.recentCommands.clear();
+    }
+    this.game = state;
+    this.status = 'playing';
+    this.syncPostCommand(events);
+    this.broadcastRoomState();
+    return { ok: true, version: state.version };
+  }
+
+  playAgain(actorId: string): AckResponse {
+    if (actorId !== this.hostPlayerId) {
+      return { ok: false, code: 'NOT_HOST', message: 'Chỉ chủ phòng mới có thể đưa cả phòng về chờ.' };
+    }
+    if (this.status !== 'finished') {
+      return { ok: false, code: 'WRONG_PHASE', message: 'Ván đấu chưa kết thúc.' };
+    }
+    this.clearGameTimer();
+    this.game = null;
+    this.status = 'lobby';
+    for (const p of this.players) {
+      p.inLobby = true;
+      p.isReady = p.id === this.hostPlayerId;
+      p.recentCommands.clear();
+    }
+    this.broadcastRoomState();
+    return { ok: true };
+  }
+
+  // -------------------------------------------------------------------------
+  // In-game commands (idempotent + optimistic version)
+  // -------------------------------------------------------------------------
+
+  handleGameCommand(
+    playerId: string,
+    commandId: string,
+    expectedVersion: number,
+    cmd: Command,
+  ): AckResponse {
+    const player = this.players.find((p) => p.id === playerId);
+    if (!player) return { ok: false, code: 'UNAUTHORIZED', message: 'Không tìm thấy người chơi.' };
+
+    const cached = player.recentCommands.get(commandId);
+    if (cached) return cached;
+
+    if (!this.game || this.status !== 'playing') {
+      return { ok: false, code: 'WRONG_PHASE', message: 'Phòng chưa ở trong trận.' };
+    }
+
+    // Optimistic version check; relaxed for NOPE while ReactionWindow is still open (M3 §4.1).
+    const isNopeInOpenWindow = cmd.type === 'NOPE' && this.game.phase === 'ReactionWindow';
+    if (!isNopeInOpenWindow && expectedVersion !== this.game.version) {
+      return { ok: false, code: 'STALE', message: 'Trạng thái đã thay đổi, đang đồng bộ lại.' };
+    }
+
+    const res = applyCommand(this.game, cmd, this.makeCtx());
+    const ack: AckResponse = res.ok
+      ? { ok: true, version: res.state.version }
+      : { ok: false, code: res.error.code, message: res.error.message };
+
+    this.rememberCommand(player, commandId, ack);
+
+    if (res.ok) {
+      this.game = res.state;
+      this.syncPostCommand(res.events);
+    }
+
+    return ack;
+  }
+
+  private rememberCommand(player: RoomPlayer, commandId: string, ack: AckResponse): void {
+    player.recentCommands.set(commandId, ack);
+    if (player.recentCommands.size > COMMAND_LRU_LIMIT) {
+      const oldest = player.recentCommands.keys().next().value;
+      if (oldest !== undefined) player.recentCommands.delete(oldest);
+    }
+  }
+
+  private syncPostCommand(events: DomainEvent[]): void {
+    if (!this.game) return;
+    const justFinished = this.game.phase === 'GameOver';
+    if (justFinished) {
+      this.status = 'finished';
+      this.clearGameTimer();
+    } else {
+      this.scheduleNextGameTimer();
+    }
+
+    for (const p of this.players) {
+      if (!p.socket) continue;
+      const packet: GameUpdatePacket = {
+        version: this.game.version,
+        events: filterEventsForPlayer(events, p.id),
+        view: projectState(this.game, p.id),
+      };
+      p.socket.emit('game:update', packet);
+    }
+
+    if (justFinished) {
+      this.broadcastRoomState();
+    }
+
+    if (this.persistence?.enabled) {
+      void this.persistence
+        .recordMatchProgress(this.id, this.game, events)
+        .catch((err: unknown) => console.error('[persistence] recordMatchProgress failed:', err));
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Views & broadcasts
+  // -------------------------------------------------------------------------
+
+  buildRoomView(forPlayerId: string): RoomView {
+    const profileId = this.players.length >= 2 ? profileForPlayerCount(this.players.length) : null;
+    const isHouseRule = profileId ? getProfile(profileId).isHouseRule : false;
+    const lobbyPlayers: LobbyPlayerView[] = this.players
+      .slice()
+      .sort((a, b) => a.seat - b.seat)
+      .map((p) => ({
+        id: p.id,
+        nickname: p.nickname,
+        seat: p.seat,
+        isHost: p.id === this.hostPlayerId,
+        isReady: p.isReady,
+        isConnected: p.isConnected,
+        inLobby: p.inLobby,
+      }));
+    const me = this.players.find((p) => p.id === forPlayerId);
+
+    return {
+      roomCode: this.code,
+      status: this.status,
+      hostPlayerId: this.hostPlayerId,
+      maxPlayers: this.maxPlayers,
+      profileId,
+      editions: this.editions.slice(),
+      isHouseRule,
+      firstPlayerId: this.firstPlayerId,
+      players: lobbyPlayers,
+      youId: forPlayerId,
+      youInLobby: this.status === 'lobby' || (me?.inLobby ?? false),
+      game: this.game ? projectState(this.game, forPlayerId) : null,
+    };
+  }
+
+  broadcastRoomState(): void {
+    for (const p of this.players) {
+      if (!p.socket) continue;
+      p.socket.emit('room:state', this.buildRoomView(p.id));
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Timers
+  // -------------------------------------------------------------------------
+
+  private scheduleNextGameTimer(): void {
+    this.clearGameTimer();
+    if (!this.game) return;
+    const deadline = nextDeadline(this.game);
+    if (deadline === null) return;
+    const delay = Math.max(0, deadline - Date.now()) + 15;
+    this.gameTimer = setTimeout(() => {
+      void this.enqueue(() => {
+        if (!this.game || this.status !== 'playing') return;
+        const now = Date.now();
+        const res = applyCommand(this.game, { type: 'TICK', now }, this.makeCtx(now));
+        if (res.ok) {
+          this.game = res.state;
+          this.syncPostCommand(res.events);
+        }
+      });
+    }, delay);
+  }
+
+  private clearGameTimer(): void {
+    if (this.gameTimer) {
+      clearTimeout(this.gameTimer);
+      this.gameTimer = null;
+    }
+  }
+
+  private scheduleHostTransfer(): void {
+    this.clearHostTransferTimer();
+    this.hostTransferTimer = setTimeout(() => {
+      void this.enqueue(() => {
+        const currentHost = this.players.find((p) => p.id === this.hostPlayerId);
+        if (currentHost && currentHost.isConnected) return;
+        this.transferHostNow();
+        this.broadcastRoomState();
+      });
+    }, HOST_TRANSFER_DELAY_MS);
+  }
+
+  private transferHostNow(): void {
+    this.clearHostTransferTimer();
+    const candidates = this.players
+      .filter((p) => p.id !== this.hostPlayerId && p.isConnected)
+      .sort((a, b) => a.joinedAt - b.joinedAt);
+    const nextHost = candidates[0] ?? this.players.find((p) => p.id !== this.hostPlayerId);
+    if (nextHost) {
+      this.hostPlayerId = nextHost.id;
+      nextHost.isReady = true;
+    }
+  }
+
+  private clearHostTransferTimer(): void {
+    if (this.hostTransferTimer) {
+      clearTimeout(this.hostTransferTimer);
+      this.hostTransferTimer = null;
+    }
+  }
+
+  private scheduleEmptyTimerIfNeeded(): void {
+    const anyConnected = this.players.some((p) => p.isConnected);
+    if (anyConnected) {
+      this.clearEmptyTimer();
+      return;
+    }
+    if (this.emptyRoomTimer) return;
+    this.emptyRoomTimer = setTimeout(() => {
+      this.dispose();
+      this.onExpired(this.code);
+    }, EMPTY_ROOM_TTL_MS);
+  }
+
+  private clearEmptyTimer(): void {
+    if (this.emptyRoomTimer) {
+      clearTimeout(this.emptyRoomTimer);
+      this.emptyRoomTimer = null;
+    }
+  }
+
+  dispose(): void {
+    this.clearGameTimer();
+    this.clearHostTransferTimer();
+    this.clearEmptyTimer();
+    for (const p of this.players) {
+      this.onSessionRevoked(p.tokenHash);
+      p.socket?.disconnect('ROOM_CLOSED');
+    }
+    this.players.length = 0;
+  }
+}

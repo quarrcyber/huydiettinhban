@@ -1,0 +1,1045 @@
+import { cardDef, isComboEligible } from './cards.js';
+import { alivePlayers, nextAlive, playerById, removeCard } from './setup.js';
+import type {
+  ApplyResult,
+  Card,
+  Command,
+  DomainEvent,
+  Effect,
+  EngineCtx,
+  GameState,
+  PlayerState,
+} from './types.js';
+
+/** A rule violation the caller can show to the player. */
+export class RuleError extends Error {
+  readonly code: string;
+  constructor(code: string, message?: string) {
+    super(message ?? code);
+    this.name = 'RuleError';
+    this.code = code;
+  }
+}
+
+interface EmitOpts {
+  now: number;
+  /** When set the event is private and only this player receives it. */
+  to?: string;
+}
+
+function emit(
+  state: GameState,
+  events: DomainEvent[],
+  type: string,
+  payload: Record<string, unknown>,
+  opts: EmitOpts,
+): void {
+  const event: DomainEvent = {
+    type,
+    version: state.version,
+    at: opts.now,
+    visibility: opts.to ? 'private' : 'public',
+    payload,
+  };
+  if (opts.to) event.to = opts.to;
+  events.push(event);
+  if (event.visibility === 'public') {
+    state.history.push({
+      at: event.at,
+      version: event.version,
+      type: event.type,
+      actorId: (payload.actorId as string | undefined) ?? (payload.playerId as string | undefined) ?? null,
+      payload,
+    });
+    if (state.history.length > 200) {
+      state.history.splice(0, state.history.length - 200);
+    }
+  }
+}
+
+export function endGame(state: GameState, ctx: EngineCtx, events: DomainEvent[]): void {
+  state.phase = 'GameOver';
+  state.turnEndsAt = null;
+  state.inputEndsAt = null;
+  state.reaction = null;
+  state.awaiting = null;
+  state.pending = null;
+  const alive = alivePlayers(state);
+  state.winnerId = alive.length === 1 ? alive[0]!.id : null;
+  emit(
+    state,
+    events,
+    'game:over',
+    { winnerId: state.winnerId, eliminatedOrder: state.eliminatedOrder },
+    { now: ctx.now },
+  );
+}
+
+/** Moves the turn to the next alive player. `isAttack` marks the receiver for Attack stacking. */
+export function advanceTurn(
+  state: GameState,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+  nextTurns = 1,
+  isAttack = false,
+): void {
+  if (alivePlayers(state).length <= 1) {
+    endGame(state, ctx, events);
+    return;
+  }
+  const prev = playerById(state, state.currentPlayerId);
+  if (prev) prev.underAttack = false;
+  const next = nextAlive(state, state.currentPlayerId);
+  if (!next) {
+    endGame(state, ctx, events);
+    return;
+  }
+  state.currentPlayerId = next.id;
+  next.turnsRemaining = nextTurns;
+  next.underAttack = isAttack;
+  state.turnNumber += 1;
+  state.phase = 'AwaitingAction';
+  state.reaction = null;
+  state.awaiting = null;
+  state.inputEndsAt = null;
+  state.pending = null;
+  state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+  emit(
+    state,
+    events,
+    'turn:started',
+    { playerId: next.id, turnsRemaining: nextTurns, turnNumber: state.turnNumber },
+    { now: ctx.now },
+  );
+}
+
+/** Spends one of the player's turns; advances the seat when the counter hits 0. */
+function consumeTurn(state: GameState, player: PlayerState, ctx: EngineCtx, events: DomainEvent[]): void {
+  player.turnsRemaining -= 1;
+  if (player.turnsRemaining <= 0) {
+    advanceTurn(state, ctx, events);
+    return;
+  }
+  state.phase = 'AwaitingAction';
+  state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+  emit(
+    state,
+    events,
+    'turn:continues',
+    { playerId: player.id, turnsRemaining: player.turnsRemaining },
+    { now: ctx.now },
+  );
+}
+
+/** §8: hand goes to the discard pile, the drawn kitten (or 1 deck kitten on leave) leaves the match. */
+export function eliminate(
+  state: GameState,
+  player: PlayerState,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+  reason: 'kitten' | 'left',
+): void {
+  player.alive = false;
+  player.turnsRemaining = 0;
+  const discarded = player.hand.slice();
+  for (const card of discarded) state.discard.push(card);
+  player.hand.length = 0;
+  state.eliminatedOrder.push(player.id);
+
+  // Resolve any pending input owned by the leaving/eliminated player.
+  let kittenAlreadyRemoved = reason === 'kitten';
+  if (state.awaiting && state.awaiting.playerId === player.id) {
+    if (state.awaiting.kind === 'defuse_place') {
+      state.deadKittens.push(state.awaiting.kitten);
+      kittenAlreadyRemoved = true;
+    } else if (state.awaiting.kind === 'favor_give') {
+      emit(state, events, 'effect:fizzled', { actorId: state.awaiting.requesterId, kind: 'favor' }, { now: ctx.now });
+    } else if (state.awaiting.kind === 'pair_pick') {
+      emit(state, events, 'effect:fizzled', { actorId: player.id, kind: 'pair' }, { now: ctx.now });
+    } else if (state.awaiting.kind === 'triple_give') {
+      emit(state, events, 'effect:fizzled', { actorId: state.awaiting.requesterId, kind: 'triple' }, { now: ctx.now });
+    } else if (state.awaiting.kind === 'five_choice') {
+      emit(state, events, 'effect:fizzled', { actorId: player.id, kind: 'five' }, { now: ctx.now });
+    }
+    state.awaiting = null;
+    state.inputEndsAt = null;
+  } else if (state.awaiting?.kind === 'pair_pick' && state.awaiting.targetId === player.id) {
+    emit(state, events, 'effect:fizzled', { actorId: state.awaiting.playerId, kind: 'pair' }, { now: ctx.now });
+    state.awaiting = null;
+    state.inputEndsAt = null;
+  }
+
+  // M3 §4.5 (A3): if a player leaves mid-match without drawing an EK, remove 1 EK from the deck
+  // so the invariant (EKs in deck === alivePlayers - 1) is preserved.
+  if (reason === 'left' && !kittenAlreadyRemoved) {
+    const ekIdx = state.deck.findIndex((c) => c.type === 'exploding_kitten');
+    if (ekIdx !== -1) {
+      const [removedEk] = state.deck.splice(ekIdx, 1);
+      if (removedEk) state.deadKittens.push(removedEk);
+    }
+  }
+
+  emit(
+    state,
+    events,
+    'player:eliminated',
+    { playerId: player.id, reason, discardedCount: discarded.length },
+    { now: ctx.now },
+  );
+  if (alivePlayers(state).length <= 1) {
+    endGame(state, ctx, events);
+    return;
+  }
+  if (state.currentPlayerId === player.id) {
+    advanceTurn(state, ctx, events);
+    return;
+  }
+  if (state.phase === 'ReactionWindow' && state.reaction) {
+    if (allAlivePassed(state)) finishReaction(state, ctx, events);
+    return;
+  }
+  if (!state.awaiting) {
+    state.phase = 'AwaitingAction';
+    if (state.turnEndsAt === null) {
+      state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+    }
+  }
+}
+
+/** Player who played the latest action or Nope — cannot Nope their own immediate play. */
+function lastPendingActorId(state: GameState): string | null {
+  if (!state.pending) return null;
+  const nopedBy = state.pending.nopedBy;
+  return nopedBy.length > 0 ? nopedBy[nopedBy.length - 1]! : state.pending.actorId;
+}
+
+/**
+ * Every alive player who is allowed to react (everyone except lastPendingActorId) must pass,
+ * or the timer expires, to close the ReactionWindow. Never inspects who holds a Nope card.
+ */
+function allAlivePassed(state: GameState): boolean {
+  if (!state.reaction) return true;
+  const skipId = lastPendingActorId(state);
+  return alivePlayers(state)
+    .filter((p) => p.id !== skipId)
+    .every((p) => state.reaction!.passed.includes(p.id));
+}
+
+function openReaction(state: GameState, ctx: EngineCtx, events: DomainEvent[]): void {
+  state.phase = 'ReactionWindow';
+  state.turnEndsAt = null;
+  state.reaction = {
+    endsAt: ctx.now + ctx.options.nopeWindowMs,
+    ms: ctx.options.nopeWindowMs,
+    passed: [],
+  };
+  emit(
+    state,
+    events,
+    'reaction:open',
+    { endsAt: state.reaction.endsAt, ms: state.reaction.ms },
+    { now: ctx.now },
+  );
+}
+
+/** §7: even Nopes => the action resolves, odd => it is cancelled. Cards stay discarded. */
+function finishReaction(state: GameState, ctx: EngineCtx, events: DomainEvent[]): void {
+  const pending = state.pending;
+  state.reaction = null;
+  if (!pending) {
+    state.phase = 'AwaitingAction';
+    return;
+  }
+  if (pending.nopes % 2 === 1) {
+    state.pending = null;
+    state.phase = 'AwaitingAction';
+    state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+    emit(
+      state,
+      events,
+      'action:cancelled',
+      { actorId: pending.actorId, nopes: pending.nopes, effectKind: pending.effect.kind },
+      { now: ctx.now },
+    );
+    return;
+  }
+  resolvePending(state, ctx, events);
+}
+
+function resolvePending(state: GameState, ctx: EngineCtx, events: DomainEvent[]): void {
+  const pending = state.pending;
+  if (!pending) return;
+  state.pending = null;
+  state.reaction = null;
+  state.phase = 'AwaitingAction';
+  state.turnEndsAt = null;
+
+  const actor = playerById(state, pending.actorId);
+  if (!actor) return;
+  const effect = pending.effect;
+
+  switch (effect.kind) {
+    case 'attack': {
+      const nextTurns = actor.underAttack ? actor.turnsRemaining + 2 : 2;
+      actor.turnsRemaining = 0;
+      actor.underAttack = false;
+      emit(state, events, 'effect:attack', { actorId: actor.id, nextTurns }, { now: ctx.now });
+      advanceTurn(state, ctx, events, nextTurns, true);
+      return;
+    }
+    case 'skip': {
+      emit(state, events, 'effect:skip', { actorId: actor.id }, { now: ctx.now });
+      consumeTurn(state, actor, ctx, events);
+      return;
+    }
+    case 'shuffle': {
+      state.deck = ctx.rng.shuffle(state.deck);
+      emit(
+        state,
+        events,
+        'effect:shuffle',
+        { actorId: actor.id, deckCount: state.deck.length },
+        { now: ctx.now },
+      );
+      break;
+    }
+    case 'see_the_future': {
+      const peek = state.deck.slice(0, 3);
+      emit(
+        state,
+        events,
+        'effect:future',
+        { actorId: actor.id, cardTypes: peek.map((c) => c.type) },
+        { now: ctx.now, to: actor.id },
+      );
+      break;
+    }
+    case 'favor': {
+      const target = playerById(state, effect.targetId);
+      if (!target || !target.alive || target.hand.length === 0) {
+        emit(state, events, 'effect:fizzled', { actorId: actor.id, kind: 'favor' }, { now: ctx.now });
+        break;
+      }
+      state.phase = 'AwaitingInput';
+      state.awaiting = { kind: 'favor_give', playerId: target.id, requesterId: actor.id };
+      state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
+      emit(
+        state,
+        events,
+        'effect:favor',
+        { actorId: actor.id, targetId: target.id },
+        { now: ctx.now },
+      );
+      return;
+    }
+    case 'pair': {
+      const target = playerById(state, effect.targetId);
+      if (!target || !target.alive || target.hand.length === 0) {
+        emit(state, events, 'effect:fizzled', { actorId: actor.id, kind: 'pair' }, { now: ctx.now });
+        break;
+      }
+      state.phase = 'AwaitingInput';
+      state.awaiting = { kind: 'pair_pick', playerId: actor.id, targetId: target.id };
+      state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
+      emit(
+        state,
+        events,
+        'effect:pair_prompt',
+        { actorId: actor.id, targetId: target.id, handCount: target.hand.length },
+        { now: ctx.now },
+      );
+      return;
+    }
+    case 'triple': {
+      const target = playerById(state, effect.targetId);
+      if (!target || !target.alive || target.hand.length === 0) {
+        emit(state, events, 'effect:fizzled', { actorId: actor.id, kind: 'triple' }, { now: ctx.now });
+        break;
+      }
+      const hasNamed = target.hand.some((c) => c.type === effect.namedType);
+      if (hasNamed) {
+        state.phase = 'AwaitingInput';
+        state.awaiting = {
+          kind: 'triple_give',
+          playerId: target.id,
+          requesterId: actor.id,
+          namedType: effect.namedType,
+        };
+        state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
+        emit(
+          state,
+          events,
+          'effect:triple_prompt',
+          { actorId: actor.id, targetId: target.id, namedType: effect.namedType },
+          { now: ctx.now },
+        );
+        return;
+      }
+      // Target does not have the named card -> take a random card from their hand.
+      const [stolen] = target.hand.splice(ctx.rng.int(target.hand.length), 1);
+      if (!stolen) break;
+      actor.hand.push(stolen);
+      emit(
+        state,
+        events,
+        'effect:triple_miss_random',
+        { actorId: actor.id, targetId: target.id, namedType: effect.namedType },
+        { now: ctx.now },
+      );
+      emit(state, events, 'card:received', { fromId: target.id, card: stolen }, { now: ctx.now, to: actor.id });
+      emit(state, events, 'card:lost', { toId: actor.id, card: stolen }, { now: ctx.now, to: target.id });
+      break;
+    }
+    case 'five': {
+      const playedCardIds = pending.cards.map((c) => c.id);
+      const playedSet = new Set(playedCardIds);
+      const eligibleDiscard = state.discard.filter((c) => !playedSet.has(c.id));
+      if (eligibleDiscard.length === 0) {
+        emit(state, events, 'effect:fizzled', { actorId: actor.id, kind: 'five' }, { now: ctx.now });
+        break;
+      }
+      state.phase = 'AwaitingInput';
+      state.awaiting = { kind: 'five_choice', playerId: actor.id, playedCardIds };
+      state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
+      emit(
+        state,
+        events,
+        'effect:five',
+        { actorId: actor.id, discardCount: eligibleDiscard.length },
+        { now: ctx.now },
+      );
+      return;
+    }
+    default:
+      break;
+  }
+
+  state.phase = 'AwaitingAction';
+  state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+}
+
+// ---------------------------------------------------------------------------
+// Command entry point
+// ---------------------------------------------------------------------------
+
+export function applyCommand(prev: GameState, cmd: Command, ctx: EngineCtx): ApplyResult {
+  const state: GameState = structuredClone(prev);
+  state.version = prev.version + 1;
+  const events: DomainEvent[] = [];
+  try {
+    dispatch(state, cmd, ctx, events);
+  } catch (err) {
+    if (err instanceof RuleError) {
+      return { ok: false, state: prev, error: { code: err.code, message: err.message } };
+    }
+    throw err;
+  }
+  return { ok: true, state, events };
+}
+
+function dispatch(state: GameState, cmd: Command, ctx: EngineCtx, events: DomainEvent[]): void {
+  switch (cmd.type) {
+    case 'PLAY_CARDS':
+      handlePlayCards(state, cmd, ctx, events);
+      return;
+    case 'NOPE':
+      handleNope(state, cmd, ctx, events);
+      return;
+    case 'PASS':
+      handlePass(state, cmd, ctx, events);
+      return;
+    case 'DRAW':
+      handleDraw(state, cmd, ctx, events);
+      return;
+    case 'PLACE_KITTEN':
+      handlePlaceKitten(state, cmd, ctx, events);
+      return;
+    case 'GIVE_CARD':
+      handleGiveCard(state, cmd, ctx, events);
+      return;
+    case 'PICK_CARD':
+      handlePickCard(state, cmd, ctx, events);
+      return;
+    case 'CHOOSE_DISCARD':
+      handleChooseDiscard(state, cmd, ctx, events);
+      return;
+    case 'PLAYER_LEFT':
+      handlePlayerLeft(state, cmd, ctx, events);
+      return;
+    case 'TICK':
+      handleTick(state, cmd, ctx, events);
+      return;
+    default:
+      throw new RuleError('UNKNOWN_COMMAND');
+  }
+}
+
+function requireCurrent(state: GameState, playerId: string): PlayerState {
+  const player = playerById(state, playerId);
+  if (!player) throw new RuleError('PLAYER_NOT_FOUND', 'Không tìm thấy người chơi.');
+  if (!player.alive) throw new RuleError('PLAYER_ELIMINATED', 'Bạn đã bị loại.');
+  if (state.currentPlayerId !== playerId) throw new RuleError('NOT_YOUR_TURN', 'Chưa đến lượt bạn.');
+  return player;
+}
+
+function requireTarget(state: GameState, actor: PlayerState, targetId: string): PlayerState {
+  const target = playerById(state, targetId);
+  if (!target) throw new RuleError('TARGET_NOT_FOUND', 'Không tìm thấy người được chọn.');
+  if (target.id === actor.id) throw new RuleError('TARGET_IS_SELF', 'Phải chọn người khác.');
+  if (!target.alive) throw new RuleError('TARGET_ELIMINATED', 'Người này đã bị loại.');
+  if (target.hand.length === 0) throw new RuleError('TARGET_HAS_NO_CARDS', 'Người này không còn lá bài.');
+  return target;
+}
+
+type PlayCommand = Extract<Command, { type: 'PLAY_CARDS' }>;
+
+/** §5/§6: decides whether the selection is a single card, a pair, a triple or a five-card combo. */
+function buildEffect(cards: Card[], cmd: PlayCommand): Effect {
+  const n = cards.length;
+  if (n === 1) {
+    const type = cards[0]!.type;
+    if (!cardDef(type).playableAlone) {
+      throw new RuleError('CARD_NOT_PLAYABLE_ALONE', 'Lá này không đánh lẻ được.');
+    }
+    switch (type) {
+      case 'attack':
+        return { kind: 'attack' };
+      case 'skip':
+        return { kind: 'skip' };
+      case 'shuffle':
+        return { kind: 'shuffle' };
+      case 'see_the_future':
+        return { kind: 'see_the_future' };
+      case 'favor':
+        if (!cmd.targetId) throw new RuleError('TARGET_REQUIRED', 'Nhờ Vả cần chọn người chơi.');
+        return { kind: 'favor', targetId: cmd.targetId };
+      default:
+        throw new RuleError('CARD_NOT_PLAYABLE_ALONE', 'Lá này không đánh lẻ được.');
+    }
+  }
+
+  const distinct = new Set(cards.map((c) => c.type));
+  if (distinct.has('exploding_kitten')) {
+    throw new RuleError('KITTEN_NOT_PLAYABLE', 'Mèo Nổ không bao giờ nằm trên tay.');
+  }
+  if (n === 2 && distinct.size === 1) {
+    if (!cards.every((c) => isComboEligible(c.type))) {
+      throw new RuleError('INVALID_COMBO', 'Đánh Đôi chỉ áp dụng cho lá Mèo hoặc Favor.');
+    }
+    if (!cmd.targetId) throw new RuleError('TARGET_REQUIRED', 'Đôi cần chọn người chơi.');
+    return { kind: 'pair', targetId: cmd.targetId };
+  }
+  if (n === 3 && distinct.size === 1) {
+    if (!cards.every((c) => isComboEligible(c.type))) {
+      throw new RuleError('INVALID_COMBO', 'Đánh Bộ 3 chỉ áp dụng cho lá Mèo hoặc Favor.');
+    }
+    if (!cmd.targetId) throw new RuleError('TARGET_REQUIRED', 'Bộ 3 cần chọn người chơi.');
+    if (!cmd.namedType) throw new RuleError('NAME_REQUIRED', 'Bộ 3 cần gọi tên một loại lá.');
+    if (cmd.namedType === 'exploding_kitten') {
+      throw new RuleError('KITTEN_NOT_NAMEABLE', 'Không thể gọi tên Mèo Nổ.');
+    }
+    return { kind: 'triple', targetId: cmd.targetId, namedType: cmd.namedType };
+  }
+  if (n === 5 && distinct.size === 5) {
+    if (!cards.every((c) => isComboEligible(c.type))) {
+      throw new RuleError('INVALID_COMBO', 'Đánh Bộ 5 chỉ áp dụng cho 5 lá khác nhau gồm lá Mèo và Favor.');
+    }
+    return { kind: 'five' };
+  }
+  throw new RuleError('INVALID_COMBO', 'Tổ hợp lá không hợp lệ.');
+}
+
+function handlePlayCards(
+  state: GameState,
+  cmd: PlayCommand,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): void {
+  if (state.phase !== 'AwaitingAction') {
+    throw new RuleError('WRONG_PHASE', 'Bây giờ không phải lúc đánh bài.');
+  }
+  const actor = requireCurrent(state, cmd.playerId);
+  if (cmd.cardIds.length === 0) throw new RuleError('NO_CARDS', 'Chưa chọn lá nào.');
+  if (new Set(cmd.cardIds).size !== cmd.cardIds.length) {
+    throw new RuleError('DUPLICATE_CARD', 'Chọn trùng lá.');
+  }
+
+  const cards: Card[] = [];
+  for (const id of cmd.cardIds) {
+    const card = actor.hand.find((c) => c.id === id);
+    if (!card) throw new RuleError('CARD_NOT_IN_HAND', 'Bạn không có lá này.');
+    cards.push(card);
+  }
+
+  const effect = buildEffect(cards, cmd);
+  if ('targetId' in effect) requireTarget(state, actor, effect.targetId);
+
+  // Committed: played cards go to the discard pile even if the action gets Noped (§7).
+  for (const card of cards) removeCard(actor.hand, card.id);
+  state.discard.push(...cards);
+  state.pending = {
+    id: ctx.newId(),
+    actorId: actor.id,
+    cards,
+    effect,
+    nopes: 0,
+    nopedBy: [],
+  };
+
+  emit(
+    state,
+    events,
+    'cards:played',
+    {
+      actorId: actor.id,
+      cardIds: cards.map((c) => c.id),
+      cardTypes: cards.map((c) => c.type),
+      effectKind: effect.kind,
+      targetId: 'targetId' in effect ? effect.targetId : null,
+    },
+    { now: ctx.now },
+  );
+
+  // Always open ReactionWindow so nobody can infer whether anyone holds a Nope (M3 §4.3).
+  openReaction(state, ctx, events);
+}
+
+/** §7: Nope can be played out of turn, by any alive player, and can hit another Nope. */
+function handleNope(
+  state: GameState,
+  cmd: Extract<Command, { type: 'NOPE' }>,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): void {
+  if (state.phase !== 'ReactionWindow' || !state.reaction || !state.pending) {
+    throw new RuleError('NO_REACTION_WINDOW', 'Không có hành động nào đang chờ để Nope.');
+  }
+  const player = playerById(state, cmd.playerId);
+  if (!player) throw new RuleError('PLAYER_NOT_FOUND', 'Không tìm thấy người chơi.');
+  if (!player.alive) throw new RuleError('PLAYER_ELIMINATED', 'Bạn đã bị loại.');
+  if (player.id === lastPendingActorId(state)) {
+    throw new RuleError('CANNOT_NOPE_SELF', 'Không thể tự Nope hành động của chính mình.');
+  }
+  const card = player.hand.find((c) => c.id === cmd.cardId && c.type === 'nope');
+  if (!card) throw new RuleError('CARD_NOT_IN_HAND', 'Bạn không có lá Nope này.');
+
+  removeCard(player.hand, card.id);
+  state.discard.push(card);
+  state.pending.nopes += 1;
+  state.pending.nopedBy.push(player.id);
+  // Each Nope restarts the window and clears earlier passes.
+  state.reaction.endsAt = ctx.now + ctx.options.nopeWindowMs;
+  state.reaction.passed = [];
+
+  emit(
+    state,
+    events,
+    'nope:played',
+    {
+      actorId: player.id,
+      cardId: card.id,
+      totalNopes: state.pending.nopes,
+      effectKind: state.pending.effect.kind,
+    },
+    { now: ctx.now },
+  );
+}
+
+function handlePass(
+  state: GameState,
+  cmd: Extract<Command, { type: 'PASS' }>,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): void {
+  if (state.phase !== 'ReactionWindow' || !state.reaction) return;
+  const player = playerById(state, cmd.playerId);
+  if (!player || !player.alive) return;
+  if (!state.reaction.passed.includes(player.id)) state.reaction.passed.push(player.id);
+  // No event: who passed must not leak.
+  if (allAlivePassed(state)) finishReaction(state, ctx, events);
+}
+
+function handleDraw(
+  state: GameState,
+  cmd: Extract<Command, { type: 'DRAW' }>,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): void {
+  if (state.phase !== 'AwaitingAction') {
+    throw new RuleError('WRONG_PHASE', 'Bây giờ không phải lúc bốc bài.');
+  }
+  const actor = requireCurrent(state, cmd.playerId);
+  drawForPlayer(state, actor, ctx, events);
+}
+
+function drawForPlayer(
+  state: GameState,
+  actor: PlayerState,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): void {
+  const card = state.deck.shift();
+  if (!card) throw new RuleError('DECK_EMPTY', 'Chồng bài đã hết.');
+
+  if (card.type === 'exploding_kitten') {
+    emit(state, events, 'kitten:drawn', { playerId: actor.id }, { now: ctx.now });
+    const defuseIdx = actor.hand.findIndex((c) => c.type === 'defuse');
+    if (defuseIdx === -1) {
+      state.deadKittens.push(card);
+      eliminate(state, actor, ctx, events, 'kitten');
+      return;
+    }
+    const defuse = actor.hand[defuseIdx]!;
+    actor.hand.splice(defuseIdx, 1);
+    state.discard.push(defuse);
+    state.phase = 'AwaitingInput';
+    state.awaiting = { kind: 'defuse_place', playerId: actor.id, kitten: card };
+    state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
+    state.turnEndsAt = null;
+    emit(
+      state,
+      events,
+      'defuse:prompt',
+      { playerId: actor.id, deckSize: state.deck.length, card },
+      { now: ctx.now, to: actor.id },
+    );
+    emit(state, events, 'defuse:played', { actorId: actor.id, cardId: defuse.id }, { now: ctx.now });
+    return;
+  }
+
+  actor.hand.push(card);
+  emit(
+    state,
+    events,
+    'card:drawn',
+    { playerId: actor.id, handCount: actor.hand.length, card },
+    { now: ctx.now, to: actor.id },
+  );
+  emit(
+    state,
+    events,
+    'card:drawn_public',
+    { playerId: actor.id, handCount: actor.hand.length },
+    { now: ctx.now },
+  );
+  consumeTurn(state, actor, ctx, events);
+}
+
+/** §5: Defuse — the player secretly chooses where the kitten goes back (0 = top). */
+function handlePlaceKitten(
+  state: GameState,
+  cmd: Extract<Command, { type: 'PLACE_KITTEN' }>,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): void {
+  if (state.phase !== 'AwaitingInput' || !state.awaiting || state.awaiting.kind !== 'defuse_place') {
+    throw new RuleError('NO_PENDING_CHOICE', 'Không có Mèo Nổ nào đang chờ đặt lại.');
+  }
+  if (state.awaiting.playerId !== cmd.playerId) {
+    throw new RuleError('NOT_YOUR_CHOICE', 'Không phải lượt chọn của bạn.');
+  }
+  const actor = playerById(state, cmd.playerId);
+  if (!actor) throw new RuleError('PLAYER_NOT_FOUND', 'Không tìm thấy người chơi.');
+
+  const size = state.deck.length;
+  const raw = Number.isFinite(cmd.index) ? Math.trunc(cmd.index) : size;
+  const index = Math.max(0, Math.min(size, raw));
+  state.deck.splice(index, 0, state.awaiting.kitten);
+  state.awaiting = null;
+  state.inputEndsAt = null;
+
+  emit(state, events, 'kitten:placed', { playerId: actor.id }, { now: ctx.now });
+  emit(
+    state,
+    events,
+    'kitten:placed_you',
+    { index, deckSize: state.deck.length },
+    { now: ctx.now, to: actor.id },
+  );
+
+  consumeTurn(state, actor, ctx, events);
+}
+
+/** §5/§6: Favor or Triple — the target hands over a card (Triple requires matching namedType). */
+function handleGiveCard(
+  state: GameState,
+  cmd: Extract<Command, { type: 'GIVE_CARD' }>,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): void {
+  const awaiting = state.awaiting;
+  if (
+    state.phase !== 'AwaitingInput' ||
+    !awaiting ||
+    (awaiting.kind !== 'favor_give' && awaiting.kind !== 'triple_give')
+  ) {
+    throw new RuleError('NO_PENDING_CHOICE', 'Không có yêu cầu đưa bài nào đang chờ.');
+  }
+  if (awaiting.playerId !== cmd.playerId) {
+    throw new RuleError('NOT_YOUR_CHOICE', 'Không phải lượt chọn của bạn.');
+  }
+  const giver = playerById(state, cmd.playerId);
+  if (!giver) throw new RuleError('PLAYER_NOT_FOUND', 'Không tìm thấy người chơi.');
+  const card = giver.hand.find((c) => c.id === cmd.cardId);
+  if (!card) throw new RuleError('CARD_NOT_IN_HAND', 'Bạn không có lá này.');
+  if (awaiting.kind === 'triple_give' && card.type !== awaiting.namedType) {
+    throw new RuleError('WRONG_CARD_TYPE', 'Bạn phải đưa đúng loại lá đã bị gọi tên.');
+  }
+
+  const requesterId = awaiting.requesterId;
+  const kind = awaiting.kind;
+  const namedType = awaiting.kind === 'triple_give' ? awaiting.namedType : null;
+  removeCard(giver.hand, card.id);
+  const requester = playerById(state, requesterId);
+  if (requester) requester.hand.push(card);
+  else state.discard.push(card);
+
+  state.awaiting = null;
+  state.inputEndsAt = null;
+  state.phase = 'AwaitingAction';
+  state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+
+  if (kind === 'triple_give') {
+    emit(
+      state,
+      events,
+      'effect:triple',
+      { actorId: requesterId, targetId: giver.id, namedType },
+      { now: ctx.now },
+    );
+  } else {
+    emit(
+      state,
+      events,
+      'favor:given',
+      { fromId: giver.id, toId: requesterId },
+      { now: ctx.now },
+    );
+  }
+  emit(state, events, 'card:lost', { toId: requesterId, card }, { now: ctx.now, to: giver.id });
+  emit(state, events, 'card:received', { fromId: giver.id, card }, { now: ctx.now, to: requesterId });
+}
+
+/** §6: Pair — the actor picks one face-down slot index from the target's hand. */
+function handlePickCard(
+  state: GameState,
+  cmd: Extract<Command, { type: 'PICK_CARD' }>,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): void {
+  const awaiting = state.awaiting;
+  if (state.phase !== 'AwaitingInput' || !awaiting || awaiting.kind !== 'pair_pick') {
+    throw new RuleError('NO_PENDING_CHOICE', 'Không có lượt chọn bài úp nào đang chờ.');
+  }
+  if (awaiting.playerId !== cmd.playerId) {
+    throw new RuleError('NOT_YOUR_CHOICE', 'Không phải lượt chọn của bạn.');
+  }
+  const actor = playerById(state, cmd.playerId);
+  const target = playerById(state, awaiting.targetId);
+  if (!actor || !target || !target.alive || target.hand.length === 0) {
+    state.awaiting = null;
+    state.inputEndsAt = null;
+    state.phase = 'AwaitingAction';
+    state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+    emit(state, events, 'effect:fizzled', { actorId: cmd.playerId, kind: 'pair' }, { now: ctx.now });
+    return;
+  }
+
+  const raw = Number.isFinite(cmd.index) ? Math.trunc(cmd.index) : ctx.rng.int(target.hand.length);
+  const idx = Math.max(0, Math.min(target.hand.length - 1, raw));
+  const [stolen] = target.hand.splice(idx, 1);
+  if (!stolen) return;
+  actor.hand.push(stolen);
+
+  state.awaiting = null;
+  state.inputEndsAt = null;
+  state.phase = 'AwaitingAction';
+  state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+
+  emit(state, events, 'effect:pair', { actorId: actor.id, targetId: target.id }, { now: ctx.now });
+  emit(state, events, 'card:received', { fromId: target.id, card: stolen }, { now: ctx.now, to: actor.id });
+  emit(state, events, 'card:lost', { toId: actor.id, card: stolen }, { now: ctx.now, to: target.id });
+}
+
+/** §6: five different cards — look through the discard pile and take one. */
+function handleChooseDiscard(
+  state: GameState,
+  cmd: Extract<Command, { type: 'CHOOSE_DISCARD' }>,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): void {
+  if (state.phase !== 'AwaitingInput' || !state.awaiting || state.awaiting.kind !== 'five_choice') {
+    throw new RuleError('NO_PENDING_CHOICE', 'Không có lượt chọn chồng bỏ nào.');
+  }
+  if (state.awaiting.playerId !== cmd.playerId) {
+    throw new RuleError('NOT_YOUR_CHOICE', 'Không phải lượt chọn của bạn.');
+  }
+  const actor = playerById(state, cmd.playerId);
+  if (!actor) throw new RuleError('PLAYER_NOT_FOUND', 'Không tìm thấy người chơi.');
+  if (state.awaiting.playedCardIds.includes(cmd.cardId)) {
+    throw new RuleError('CARD_JUST_PLAYED', 'Không thể lấy lại lá vừa dùng cho bộ 5.');
+  }
+  const idx = state.discard.findIndex((c) => c.id === cmd.cardId);
+  if (idx === -1) throw new RuleError('CARD_NOT_IN_DISCARD', 'Lá này không có trong chồng bỏ.');
+
+  const [card] = state.discard.splice(idx, 1);
+  if (!card) throw new RuleError('CARD_NOT_IN_DISCARD', 'Lá này không có trong chồng bỏ.');
+  actor.hand.push(card);
+
+  state.awaiting = null;
+  state.inputEndsAt = null;
+  state.phase = 'AwaitingAction';
+  state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+
+  emit(
+    state,
+    events,
+    'discard:taken',
+    { playerId: actor.id, cardId: card.id, cardType: card.type },
+    { now: ctx.now },
+  );
+}
+
+function handlePlayerLeft(
+  state: GameState,
+  cmd: Extract<Command, { type: 'PLAYER_LEFT' }>,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): void {
+  if (state.phase === 'GameOver') return;
+  const player = playerById(state, cmd.playerId);
+  if (!player || !player.alive) return;
+  player.connected = false;
+  eliminate(state, player, ctx, events, 'left');
+}
+
+/** §9: server schedules one timer for the nearest deadline; the engine decides what fires. */
+function handleTick(
+  state: GameState,
+  cmd: Extract<Command, { type: 'TICK' }>,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): void {
+  if (state.phase === 'ReactionWindow' && state.reaction) {
+    if (cmd.now >= state.reaction.endsAt) finishReaction(state, ctx, events);
+    return;
+  }
+  if (state.phase === 'AwaitingInput' && state.awaiting && state.inputEndsAt !== null) {
+    if (cmd.now >= state.inputEndsAt) autoAnswer(state, ctx, events);
+    return;
+  }
+  if (state.phase === 'AwaitingAction' && state.turnEndsAt !== null && cmd.now >= state.turnEndsAt) {
+    const player = playerById(state, state.currentPlayerId);
+    if (player && player.alive) drawForPlayer(state, player, ctx, events);
+  }
+}
+
+/** Every timeout resolves to a random legal choice, so a silent player never blocks the table. */
+function autoAnswer(state: GameState, ctx: EngineCtx, events: DomainEvent[]): void {
+  const awaiting = state.awaiting;
+  if (!awaiting) return;
+
+  if (awaiting.kind === 'defuse_place') {
+    const index = ctx.rng.int(state.deck.length + 1);
+    const player = playerById(state, awaiting.playerId);
+    if (!player) return;
+    state.deck.splice(index, 0, awaiting.kitten);
+    state.awaiting = null;
+    state.inputEndsAt = null;
+    emit(state, events, 'kitten:placed', { playerId: player.id }, { now: ctx.now });
+    emit(
+      state,
+      events,
+      'kitten:placed_you',
+      { index, deckSize: state.deck.length },
+      { now: ctx.now, to: player.id },
+    );
+    consumeTurn(state, player, ctx, events);
+    return;
+  }
+
+  if (awaiting.kind === 'favor_give') {
+    const giver = playerById(state, awaiting.playerId);
+    if (giver && giver.hand.length > 0) {
+      const card = giver.hand[ctx.rng.int(giver.hand.length)]!;
+      handleGiveCard(
+        state,
+        { type: 'GIVE_CARD', playerId: giver.id, cardId: card.id },
+        ctx,
+        events,
+      );
+      return;
+    }
+    state.awaiting = null;
+    state.inputEndsAt = null;
+    state.phase = 'AwaitingAction';
+    state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+    return;
+  }
+
+  if (awaiting.kind === 'pair_pick') {
+    const target = playerById(state, awaiting.targetId);
+    const idx = target && target.hand.length > 0 ? ctx.rng.int(target.hand.length) : 0;
+    handlePickCard(
+      state,
+      { type: 'PICK_CARD', playerId: awaiting.playerId, index: idx },
+      ctx,
+      events,
+    );
+    return;
+  }
+
+  if (awaiting.kind === 'triple_give') {
+    const giver = playerById(state, awaiting.playerId);
+    if (giver && giver.hand.length > 0) {
+      const match = giver.hand.find((c) => c.type === awaiting.namedType);
+      if (match) {
+        handleGiveCard(
+          state,
+          { type: 'GIVE_CARD', playerId: giver.id, cardId: match.id },
+          ctx,
+          events,
+        );
+        return;
+      }
+    }
+    state.awaiting = null;
+    state.inputEndsAt = null;
+    state.phase = 'AwaitingAction';
+    state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+    return;
+  }
+
+  const playedSet = new Set(awaiting.playedCardIds);
+  const eligible = state.discard.filter((c) => !playedSet.has(c.id));
+  if (eligible.length > 0) {
+    const card = eligible[ctx.rng.int(eligible.length)]!;
+    handleChooseDiscard(
+      state,
+      { type: 'CHOOSE_DISCARD', playerId: awaiting.playerId, cardId: card.id },
+      ctx,
+      events,
+    );
+    return;
+  }
+  state.awaiting = null;
+  state.inputEndsAt = null;
+  state.phase = 'AwaitingAction';
+  state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+}
+
+/** Deadline the server should sleep until, or null when nothing is pending. */
+export function nextDeadline(state: GameState): number | null {
+  if (state.phase === 'ReactionWindow') return state.reaction?.endsAt ?? null;
+  if (state.phase === 'AwaitingInput') return state.inputEndsAt;
+  if (state.phase === 'AwaitingAction') return state.turnEndsAt;
+  return null;
+}
+
+export function setConnected(prev: GameState, playerId: string, connected: boolean): GameState {
+  const state: GameState = structuredClone(prev);
+  const player = playerById(state, playerId);
+  if (player) player.connected = connected;
+  return state;
+}
+

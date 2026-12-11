@@ -1,0 +1,23 @@
+{
+  "name": "ek-online",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,magenta \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "npm --workspace @ek/server run dev",
+    "dev:web": "npm --workspace @ek/web run dev",
+    "build": "npm --workspace @ek/web run build",
+    "start": "npm --workspace @ek/server run start",
+    "test": "npm --workspace @ek/engine run test && npm --workspace @ek/server run test",
+    "typecheck": "npm --workspace @ek/engine run typecheck && npm --workspace @ek/protocol run typecheck && npm --workspace @ek/server run typecheck && npm --workspace @ek/web run typecheck"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.2"
+  }
+}

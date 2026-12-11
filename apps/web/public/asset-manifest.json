@@ -1,0 +1,1154 @@
+{
+  "schemaVersion": "1.0.0",
+  "edition": "original",
+  "sourcePdf": "exploding-kittens-v1.2-es-ktv.pdf",
+  "extractionMethod": "native-embedded-image",
+  "totalFrontCards": 56,
+  "uniqueFrontArtworks": 41,
+  "totalBackInstancesVerified": 56,
+  "uniqueBackArtworks": 1,
+  "logoExtracted": true,
+  "cardBack": "/assets/cards/backs/card-back-01.png",
+  "assets": [
+    {
+      "assetId": "exploding-kitten-01",
+      "cardType": "exploding_kitten",
+      "category": "exploding-kitten",
+      "filename": "exploding-kitten-01.png",
+      "path": "/assets/cards/exploding-kitten/exploding-kitten-01.png",
+      "sourcePdfPage": 1,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 50.87,
+        "x1": 215.44,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "a1c285c0ec27bc90444edb559d156b8704a8bdf5a12621b10e97e31ac7ea790a",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "exploding-kitten-02",
+      "cardType": "exploding_kitten",
+      "category": "exploding-kitten",
+      "filename": "exploding-kitten-02.png",
+      "path": "/assets/cards/exploding-kitten/exploding-kitten-02.png",
+      "sourcePdfPage": 1,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 50.87,
+        "x1": 379.84,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "7df870695f99e778bcb43f7d21409403d228e3152f5ae9500105ad50e3363d2c",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "exploding-kitten-03",
+      "cardType": "exploding_kitten",
+      "category": "exploding-kitten",
+      "filename": "exploding-kitten-03.png",
+      "path": "/assets/cards/exploding-kitten/exploding-kitten-03.png",
+      "sourcePdfPage": 1,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 50.87,
+        "x1": 544.24,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "4f857a938e102e8e73b1c2ba4acd23752de4b6c974321fd823e83826db4f7e5b",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "exploding-kitten-04",
+      "cardType": "exploding_kitten",
+      "category": "exploding-kitten",
+      "filename": "exploding-kitten-04.png",
+      "path": "/assets/cards/exploding-kitten/exploding-kitten-04.png",
+      "sourcePdfPage": 1,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 297.58,
+        "x1": 215.44,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "6f2249e775842294d8f666be57735dfbd596223b11e76ca87033b2ac31ed4736",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "defuse-01",
+      "cardType": "defuse",
+      "category": "defuse",
+      "filename": "defuse-01.png",
+      "path": "/assets/cards/defuse/defuse-01.png",
+      "sourcePdfPage": 1,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 297.58,
+        "x1": 379.84,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "da23834f88a331ddda85e15769f396a4d17c61eb73f3cf9c0391c8e80e1558ed",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "defuse-02",
+      "cardType": "defuse",
+      "category": "defuse",
+      "filename": "defuse-02.png",
+      "path": "/assets/cards/defuse/defuse-02.png",
+      "sourcePdfPage": 1,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 297.58,
+        "x1": 544.24,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "8cb1a03aec9a8c0a9762d7d827c213bd8bce3c9e7041acae2601e01eb86f70ab",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "defuse-03",
+      "cardType": "defuse",
+      "category": "defuse",
+      "filename": "defuse-03.png",
+      "path": "/assets/cards/defuse/defuse-03.png",
+      "sourcePdfPage": 1,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 544.3,
+        "x1": 215.44,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "ee1a10ef55e1057cf1dd6831d916f6727ea1b22567162db434d9862b9e082bf7",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "defuse-04",
+      "cardType": "defuse",
+      "category": "defuse",
+      "filename": "defuse-04.png",
+      "path": "/assets/cards/defuse/defuse-04.png",
+      "sourcePdfPage": 1,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 544.3,
+        "x1": 379.84,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "09669ca2e13913230355e80f150667e8e023bd7554bd4c277f884eef45f0d3f6",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "defuse-05",
+      "cardType": "defuse",
+      "category": "defuse",
+      "filename": "defuse-05.png",
+      "path": "/assets/cards/defuse/defuse-05.png",
+      "sourcePdfPage": 1,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 544.3,
+        "x1": 544.24,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "79f003c18f0e2c1b3490c4f6c8aeb5ba2b55c64c07b653300b5a49c1622ba35a",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "defuse-06",
+      "cardType": "defuse",
+      "category": "defuse",
+      "filename": "defuse-06.png",
+      "path": "/assets/cards/defuse/defuse-06.png",
+      "sourcePdfPage": 3,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 50.87,
+        "x1": 215.44,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "ad75a6217def59a494d966736532a9e3f431966f0b920582361366d99b583323",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "nope-01",
+      "cardType": "nope",
+      "category": "nope",
+      "filename": "nope-01.png",
+      "path": "/assets/cards/nope/nope-01.png",
+      "sourcePdfPage": 3,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 50.87,
+        "x1": 379.84,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "33f4e279db8c19f7ef9166d488b382a2f6c5d3b292119587eaa0409eae45d8d8",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "nope-02",
+      "cardType": "nope",
+      "category": "nope",
+      "filename": "nope-02.png",
+      "path": "/assets/cards/nope/nope-02.png",
+      "sourcePdfPage": 3,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 50.87,
+        "x1": 544.24,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "f76f61d8b5fec64123d1e73c51793050bdebb7c17c33565530b66ef4f331955c",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "nope-03",
+      "cardType": "nope",
+      "category": "nope",
+      "filename": "nope-03.png",
+      "path": "/assets/cards/nope/nope-03.png",
+      "sourcePdfPage": 3,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 297.58,
+        "x1": 215.44,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "1eb95281a9755977725a470172669ad3518395d47a286800b054be0a62419b13",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "nope-04",
+      "cardType": "nope",
+      "category": "nope",
+      "filename": "nope-04.png",
+      "path": "/assets/cards/nope/nope-04.png",
+      "sourcePdfPage": 3,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 297.58,
+        "x1": 379.84,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "1e6918710d63c7e2c07992a787115acf216e3e77519299379429abda69f1aae3",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "nope-05",
+      "cardType": "nope",
+      "category": "nope",
+      "filename": "nope-05.png",
+      "path": "/assets/cards/nope/nope-05.png",
+      "sourcePdfPage": 3,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 297.58,
+        "x1": 544.24,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "10cb0b27a626fad32fe2e20356b378b9fc5095a4193b3e182af31a29c2574a4d",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "see-the-future-01",
+      "cardType": "see_the_future",
+      "category": "see-the-future",
+      "filename": "see-the-future-01.png",
+      "path": "/assets/cards/see-the-future/see-the-future-01.png",
+      "sourcePdfPage": 3,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 544.3,
+        "x1": 215.44,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "b81bac9cc8e250b65477a462bfd16414d8569a64717aa3bc3f71f2250fa2fcf2",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "see-the-future-02",
+      "cardType": "see_the_future",
+      "category": "see-the-future",
+      "filename": "see-the-future-02.png",
+      "path": "/assets/cards/see-the-future/see-the-future-02.png",
+      "sourcePdfPage": 3,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 544.3,
+        "x1": 379.84,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "0a8d3f5b61a8a24d6aa340dd1f84696c5599abd2ca21c4d77870fd64fcb38add",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "see-the-future-03",
+      "cardType": "see_the_future",
+      "category": "see-the-future",
+      "filename": "see-the-future-03.png",
+      "path": "/assets/cards/see-the-future/see-the-future-03.png",
+      "sourcePdfPage": 3,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 544.3,
+        "x1": 544.24,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "89a3c1486cae695995d459b554f4ce8804cadfde5c3d5743beda5d7a707a21ad",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "see-the-future-04",
+      "cardType": "see_the_future",
+      "category": "see-the-future",
+      "filename": "see-the-future-04.png",
+      "path": "/assets/cards/see-the-future/see-the-future-04.png",
+      "sourcePdfPage": 5,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 50.87,
+        "x1": 215.44,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "cd2cfcb61daf74ecc24480c040b578e4b69b2d0b3f01edb958fbb7db702e7a58",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "see-the-future-05",
+      "cardType": "see_the_future",
+      "category": "see-the-future",
+      "filename": "see-the-future-05.png",
+      "path": "/assets/cards/see-the-future/see-the-future-05.png",
+      "sourcePdfPage": 5,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 50.87,
+        "x1": 379.84,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "1d5b8ee8898b28805c7a63c023729d63be1d0bfcd9dd6874652845cc2f7dbe71",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "skip-01",
+      "cardType": "skip",
+      "category": "skip",
+      "filename": "skip-01.png",
+      "path": "/assets/cards/skip/skip-01.png",
+      "sourcePdfPage": 5,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 50.87,
+        "x1": 544.24,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "7e54474ef2f24370926da8478b9036e4c8c326b6051d5d3bce848009619f7130",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "skip-02",
+      "cardType": "skip",
+      "category": "skip",
+      "filename": "skip-02.png",
+      "path": "/assets/cards/skip/skip-02.png",
+      "sourcePdfPage": 5,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 297.58,
+        "x1": 215.44,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "5c048a6239d07f121a2d53cb2cbc56cfcf4fdf3d97869ab7d2f2badf94112619",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "skip-03",
+      "cardType": "skip",
+      "category": "skip",
+      "filename": "skip-03.png",
+      "path": "/assets/cards/skip/skip-03.png",
+      "sourcePdfPage": 5,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 297.58,
+        "x1": 379.84,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "2ce861e1065f2506fb2c7a0055f487bd88d4ef9df5dccf3c976b4f7ff8594c54",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "skip-04",
+      "cardType": "skip",
+      "category": "skip",
+      "filename": "skip-04.png",
+      "path": "/assets/cards/skip/skip-04.png",
+      "sourcePdfPage": 5,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 297.58,
+        "x1": 544.24,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "8a1799d1d8ab5525a7351ea7425d7571359f678238f0fb41557e98859b68436e",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "attack-01",
+      "cardType": "attack",
+      "category": "attack",
+      "filename": "attack-01.png",
+      "path": "/assets/cards/attack/attack-01.png",
+      "sourcePdfPage": 5,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 544.3,
+        "x1": 215.44,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "36f341d5056411bf388738623df74aee59b4ce6c05500101e49e89ba2778e714",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "attack-02",
+      "cardType": "attack",
+      "category": "attack",
+      "filename": "attack-02.png",
+      "path": "/assets/cards/attack/attack-02.png",
+      "sourcePdfPage": 5,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 544.3,
+        "x1": 379.84,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "8449a5e43f62d1499ee8d7810bbfeca541a0514cf06e7b7ca4c44e1688ef08c5",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "attack-03",
+      "cardType": "attack",
+      "category": "attack",
+      "filename": "attack-03.png",
+      "path": "/assets/cards/attack/attack-03.png",
+      "sourcePdfPage": 5,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 544.3,
+        "x1": 544.24,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "28023e350893dd520b0b2ff383a9030ebba16e5a88dc00c3b7e023de74a9b8dd",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "attack-04",
+      "cardType": "attack",
+      "category": "attack",
+      "filename": "attack-04.png",
+      "path": "/assets/cards/attack/attack-04.png",
+      "sourcePdfPage": 7,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 50.87,
+        "x1": 215.44,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "12da7360fc6b6ec9e069892a419edec12fd826072cc87e8f58ac8a7d36d65dcf",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "shuffle-01",
+      "cardType": "shuffle",
+      "category": "shuffle",
+      "filename": "shuffle-01.png",
+      "path": "/assets/cards/shuffle/shuffle-01.png",
+      "sourcePdfPage": 7,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 50.87,
+        "x1": 379.84,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "2c1c8ff19580de2a4b08e4fa53c122f2f128ff7f2a28feabf9e4361b27b0091f",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "shuffle-02",
+      "cardType": "shuffle",
+      "category": "shuffle",
+      "filename": "shuffle-02.png",
+      "path": "/assets/cards/shuffle/shuffle-02.png",
+      "sourcePdfPage": 7,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 50.87,
+        "x1": 544.24,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "d12965c1f1af5fbc17d817156bbb9b96e578d4f2872ab04957bd38ef89c6b308",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "shuffle-03",
+      "cardType": "shuffle",
+      "category": "shuffle",
+      "filename": "shuffle-03.png",
+      "path": "/assets/cards/shuffle/shuffle-03.png",
+      "sourcePdfPage": 7,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 297.58,
+        "x1": 215.44,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "c0ec9a73542281864d95eeff92e7023347f3a61570dd6b0a5e1d24ffb1542609",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "shuffle-04",
+      "cardType": "shuffle",
+      "category": "shuffle",
+      "filename": "shuffle-04.png",
+      "path": "/assets/cards/shuffle/shuffle-04.png",
+      "sourcePdfPage": 7,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 297.58,
+        "x1": 379.84,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "fafc5176402222304e093a54108f1d34552dcba8a0fe92aaaf0f6ac5e6a7282f",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "favor-01",
+      "cardType": "favor",
+      "category": "favor",
+      "filename": "favor-01.png",
+      "path": "/assets/cards/favor/favor-01.png",
+      "sourcePdfPage": 7,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 297.58,
+        "x1": 544.24,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "77320a6904500efbaa37ecfac92617e3cdc6a78219981fec88fb7d1413b8431b",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "favor-02",
+      "cardType": "favor",
+      "category": "favor",
+      "filename": "favor-02.png",
+      "path": "/assets/cards/favor/favor-02.png",
+      "sourcePdfPage": 7,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 544.3,
+        "x1": 215.44,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "93933f7f0788e2873ca944e965f97911e6c52bfdc4a946adb1b1fbcf19698c82",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "favor-03",
+      "cardType": "favor",
+      "category": "favor",
+      "filename": "favor-03.png",
+      "path": "/assets/cards/favor/favor-03.png",
+      "sourcePdfPage": 7,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 544.3,
+        "x1": 379.84,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "5a15202821f6ac788e13373b048f82c18b59a763bc631cba606647e92e18e129",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "favor-04",
+      "cardType": "favor",
+      "category": "favor",
+      "filename": "favor-04.png",
+      "path": "/assets/cards/favor/favor-04.png",
+      "sourcePdfPage": 7,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 544.3,
+        "x1": 544.24,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "8c8db0a1583fedead7812247753bdb0a3062e7192d7e4ffc209078dda7f86328",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-hairy-potato-cat-01",
+      "cardType": "cat_hairy_potato_cat",
+      "category": "cats",
+      "filename": "cat-card-hairy-potato-cat-01.png",
+      "path": "/assets/cards/cats/cat-card-hairy-potato-cat-01.png",
+      "sourcePdfPage": 9,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 50.87,
+        "x1": 215.44,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "4ccb6e7bcdef5cd64f4f186eee908830485616c735b06e29d52bbae1cb264c2a",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-hairy-potato-cat-02",
+      "cardType": "cat_hairy_potato_cat",
+      "category": "cats",
+      "filename": "cat-card-hairy-potato-cat-02.png",
+      "path": "/assets/cards/cats/cat-card-hairy-potato-cat-02.png",
+      "sourcePdfPage": 9,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 50.87,
+        "x1": 379.84,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "4ccb6e7bcdef5cd64f4f186eee908830485616c735b06e29d52bbae1cb264c2a",
+      "duplicateOf": "cat-card-hairy-potato-cat-01",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-hairy-potato-cat-03",
+      "cardType": "cat_hairy_potato_cat",
+      "category": "cats",
+      "filename": "cat-card-hairy-potato-cat-03.png",
+      "path": "/assets/cards/cats/cat-card-hairy-potato-cat-03.png",
+      "sourcePdfPage": 9,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 50.87,
+        "x1": 544.24,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "4ccb6e7bcdef5cd64f4f186eee908830485616c735b06e29d52bbae1cb264c2a",
+      "duplicateOf": "cat-card-hairy-potato-cat-01",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-hairy-potato-cat-04",
+      "cardType": "cat_hairy_potato_cat",
+      "category": "cats",
+      "filename": "cat-card-hairy-potato-cat-04.png",
+      "path": "/assets/cards/cats/cat-card-hairy-potato-cat-04.png",
+      "sourcePdfPage": 9,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 297.58,
+        "x1": 215.44,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "4ccb6e7bcdef5cd64f4f186eee908830485616c735b06e29d52bbae1cb264c2a",
+      "duplicateOf": "cat-card-hairy-potato-cat-01",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-rainbow-ralphing-cat-01",
+      "cardType": "cat_rainbow_ralphing_cat",
+      "category": "cats",
+      "filename": "cat-card-rainbow-ralphing-cat-01.png",
+      "path": "/assets/cards/cats/cat-card-rainbow-ralphing-cat-01.png",
+      "sourcePdfPage": 9,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 297.58,
+        "x1": 379.84,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "f50df279ef2a9a97ca462951a8375f14b1fc1e600a20b62ec8dc34df9ed7580a",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-rainbow-ralphing-cat-02",
+      "cardType": "cat_rainbow_ralphing_cat",
+      "category": "cats",
+      "filename": "cat-card-rainbow-ralphing-cat-02.png",
+      "path": "/assets/cards/cats/cat-card-rainbow-ralphing-cat-02.png",
+      "sourcePdfPage": 9,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 297.58,
+        "x1": 544.24,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "f50df279ef2a9a97ca462951a8375f14b1fc1e600a20b62ec8dc34df9ed7580a",
+      "duplicateOf": "cat-card-rainbow-ralphing-cat-01",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-rainbow-ralphing-cat-03",
+      "cardType": "cat_rainbow_ralphing_cat",
+      "category": "cats",
+      "filename": "cat-card-rainbow-ralphing-cat-03.png",
+      "path": "/assets/cards/cats/cat-card-rainbow-ralphing-cat-03.png",
+      "sourcePdfPage": 9,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 544.3,
+        "x1": 215.44,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "f50df279ef2a9a97ca462951a8375f14b1fc1e600a20b62ec8dc34df9ed7580a",
+      "duplicateOf": "cat-card-rainbow-ralphing-cat-01",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-rainbow-ralphing-cat-04",
+      "cardType": "cat_rainbow_ralphing_cat",
+      "category": "cats",
+      "filename": "cat-card-rainbow-ralphing-cat-04.png",
+      "path": "/assets/cards/cats/cat-card-rainbow-ralphing-cat-04.png",
+      "sourcePdfPage": 9,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 544.3,
+        "x1": 379.84,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "f50df279ef2a9a97ca462951a8375f14b1fc1e600a20b62ec8dc34df9ed7580a",
+      "duplicateOf": "cat-card-rainbow-ralphing-cat-01",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-tacocat-01",
+      "cardType": "cat_tacocat",
+      "category": "cats",
+      "filename": "cat-card-tacocat-01.png",
+      "path": "/assets/cards/cats/cat-card-tacocat-01.png",
+      "sourcePdfPage": 9,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 544.3,
+        "x1": 544.24,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "f14204554994947cd2333ba9bce1aef07bba6120b0fde2d7da3568582c86eb8d",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-tacocat-02",
+      "cardType": "cat_tacocat",
+      "category": "cats",
+      "filename": "cat-card-tacocat-02.png",
+      "path": "/assets/cards/cats/cat-card-tacocat-02.png",
+      "sourcePdfPage": 11,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 50.87,
+        "x1": 215.44,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "f14204554994947cd2333ba9bce1aef07bba6120b0fde2d7da3568582c86eb8d",
+      "duplicateOf": "cat-card-tacocat-01",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-tacocat-03",
+      "cardType": "cat_tacocat",
+      "category": "cats",
+      "filename": "cat-card-tacocat-03.png",
+      "path": "/assets/cards/cats/cat-card-tacocat-03.png",
+      "sourcePdfPage": 11,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 50.87,
+        "x1": 379.84,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "f14204554994947cd2333ba9bce1aef07bba6120b0fde2d7da3568582c86eb8d",
+      "duplicateOf": "cat-card-tacocat-01",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-tacocat-04",
+      "cardType": "cat_tacocat",
+      "category": "cats",
+      "filename": "cat-card-tacocat-04.png",
+      "path": "/assets/cards/cats/cat-card-tacocat-04.png",
+      "sourcePdfPage": 11,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 50.87,
+        "x1": 544.24,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "f14204554994947cd2333ba9bce1aef07bba6120b0fde2d7da3568582c86eb8d",
+      "duplicateOf": "cat-card-tacocat-01",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-cattermelon-01",
+      "cardType": "cat_cattermelon",
+      "category": "cats",
+      "filename": "cat-card-cattermelon-01.png",
+      "path": "/assets/cards/cats/cat-card-cattermelon-01.png",
+      "sourcePdfPage": 11,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 297.58,
+        "x1": 215.44,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "5fe7c0fe0fa0db791a78b5f72c27843ea74a2f3f8a0e55e139c83536698327b2",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-cattermelon-02",
+      "cardType": "cat_cattermelon",
+      "category": "cats",
+      "filename": "cat-card-cattermelon-02.png",
+      "path": "/assets/cards/cats/cat-card-cattermelon-02.png",
+      "sourcePdfPage": 11,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 297.58,
+        "x1": 379.84,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "5fe7c0fe0fa0db791a78b5f72c27843ea74a2f3f8a0e55e139c83536698327b2",
+      "duplicateOf": "cat-card-cattermelon-01",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-cattermelon-03",
+      "cardType": "cat_cattermelon",
+      "category": "cats",
+      "filename": "cat-card-cattermelon-03.png",
+      "path": "/assets/cards/cats/cat-card-cattermelon-03.png",
+      "sourcePdfPage": 11,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 297.58,
+        "x1": 544.24,
+        "y1": 544.3
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "5fe7c0fe0fa0db791a78b5f72c27843ea74a2f3f8a0e55e139c83536698327b2",
+      "duplicateOf": "cat-card-cattermelon-01",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-cattermelon-04",
+      "cardType": "cat_cattermelon",
+      "category": "cats",
+      "filename": "cat-card-cattermelon-04.png",
+      "path": "/assets/cards/cats/cat-card-cattermelon-04.png",
+      "sourcePdfPage": 11,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 544.3,
+        "x1": 215.44,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "5fe7c0fe0fa0db791a78b5f72c27843ea74a2f3f8a0e55e139c83536698327b2",
+      "duplicateOf": "cat-card-cattermelon-01",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-beard-cat-01",
+      "cardType": "cat_beard_cat",
+      "category": "cats",
+      "filename": "cat-card-beard-cat-01.png",
+      "path": "/assets/cards/cats/cat-card-beard-cat-01.png",
+      "sourcePdfPage": 11,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 544.3,
+        "x1": 379.84,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "55ab43e93760994161c6a1bb036801731ab80bc5c7efdd2671f534dd816add33",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-beard-cat-02",
+      "cardType": "cat_beard_cat",
+      "category": "cats",
+      "filename": "cat-card-beard-cat-02.png",
+      "path": "/assets/cards/cats/cat-card-beard-cat-02.png",
+      "sourcePdfPage": 11,
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 544.3,
+        "x1": 544.24,
+        "y1": 791.02
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "55ab43e93760994161c6a1bb036801731ab80bc5c7efdd2671f534dd816add33",
+      "duplicateOf": "cat-card-beard-cat-01",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-beard-cat-03",
+      "cardType": "cat_beard_cat",
+      "category": "cats",
+      "filename": "cat-card-beard-cat-03.png",
+      "path": "/assets/cards/cats/cat-card-beard-cat-03.png",
+      "sourcePdfPage": 13,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 50.87,
+        "x1": 215.44,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "55ab43e93760994161c6a1bb036801731ab80bc5c7efdd2671f534dd816add33",
+      "duplicateOf": "cat-card-beard-cat-01",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "cat-card-beard-cat-04",
+      "cardType": "cat_beard_cat",
+      "category": "cats",
+      "filename": "cat-card-beard-cat-04.png",
+      "path": "/assets/cards/cats/cat-card-beard-cat-04.png",
+      "sourcePdfPage": 13,
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 50.87,
+        "x1": 379.84,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "55ab43e93760994161c6a1bb036801731ab80bc5c7efdd2671f534dd816add33",
+      "duplicateOf": "cat-card-beard-cat-01",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "card-back-01",
+      "cardType": "card_back",
+      "category": "backs",
+      "filename": "card-back-01.png",
+      "path": "/assets/cards/backs/card-back-01.png",
+      "sourcePdfPage": 2,
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 50.87,
+        "x1": 215.44,
+        "y1": 297.59
+      },
+      "width": 685,
+      "height": 1028,
+      "format": "png",
+      "sha256": "8e39bfc7094ebb972cd8c08851fea9be1bd0849091ec82594d531c17d017efde",
+      "duplicateOf": null,
+      "extractionStatus": "extracted"
+    }
+  ]
+}

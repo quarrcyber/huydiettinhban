@@ -1,0 +1,215 @@
+// Domain types for the Exploding Kittens engine.
+// Engine is pure: no I/O, no timers, no randomness of its own (Rng is injected).
+
+export type CardType =
+  | 'exploding_kitten'
+  | 'defuse'
+  | 'nope'
+  | 'see_the_future'
+  | 'skip'
+  | 'attack'
+  | 'shuffle'
+  | 'favor'
+  | 'cat_tacocat'
+  | 'cat_cattermelon'
+  | 'cat_hairy_potato_cat'
+  | 'cat_rainbow_ralphing_cat'
+  | 'cat_beard_cat';
+
+export interface Card {
+  /** Random per-match instance id (never sequential: a sequence would leak deck position). */
+  id: string;
+  type: CardType;
+}
+
+export type ProfileId = 'original-1deck' | 'original-2deck';
+
+/**
+ * Lobby -> Playing{ AwaitingAction | ReactionWindow | AwaitingInput } -> GameOver
+ * (see docs/m3-architecture.md §3.3)
+ */
+export type Phase = 'AwaitingAction' | 'ReactionWindow' | 'AwaitingInput' | 'GameOver';
+
+export interface PlayerState {
+  id: string;
+  nickname: string;
+  seat: number;
+  hand: Card[];
+  alive: boolean;
+  turnsRemaining: number;
+  /** True when the current player's turns came from an Attack (enables remaining + 2 stacking). */
+  underAttack?: boolean;
+  connected: boolean;
+}
+
+/** What a played card or combo will do once the Nope window closes. */
+export type Effect =
+  | { kind: 'attack' }
+  | { kind: 'skip' }
+  | { kind: 'shuffle' }
+  | { kind: 'see_the_future' }
+  | { kind: 'favor'; targetId: string }
+  | { kind: 'pair'; targetId: string }
+  | { kind: 'triple'; targetId: string; namedType: CardType }
+  | { kind: 'five' };
+
+export interface PendingAction {
+  id: string;
+  actorId: string;
+  cards: Card[];
+  effect: Effect;
+  /** Total Nopes chained onto this action. Even => resolves, odd => cancelled. */
+  nopes: number;
+  nopedBy: string[];
+}
+
+export interface ReactionWindow {
+  endsAt: number;
+  ms: number;
+  /** Players that explicitly passed. Reset whenever a Nope resets the window. */
+  passed: string[];
+}
+
+/** A blocker where the engine needs one specific player to answer. */
+export type AwaitingInput =
+  | { kind: 'defuse_place'; playerId: string; kitten: Card }
+  | { kind: 'favor_give'; playerId: string; requesterId: string }
+  | { kind: 'pair_pick'; playerId: string; targetId: string }
+  | { kind: 'triple_give'; playerId: string; requesterId: string; namedType: CardType }
+  | { kind: 'five_choice'; playerId: string; playedCardIds: string[] };
+
+export interface DomainEvent {
+  type: string;
+  version: number;
+  at: number;
+  /** public: everyone. private: only `to`. */
+  visibility: 'public' | 'private';
+  to?: string;
+  payload: Record<string, unknown>;
+}
+
+export interface HistoryEntry {
+  at: number;
+  version: number;
+  type: string;
+  actorId: string | null;
+  payload: Record<string, unknown>;
+}
+
+export interface GameState {
+  gameId: string;
+  profileId: ProfileId;
+  /** Monotonic per-room command version, used for optimistic sync (§4.1). */
+  version: number;
+  phase: Phase;
+  players: PlayerState[];
+  currentPlayerId: string;
+  turnNumber: number;
+  /** deck[0] is the top of the draw pile. Order never leaves the server. */
+  deck: Card[];
+  discard: Card[];
+  /** Exploding Kittens that were drawn and removed from the match. */
+  deadKittens: Card[];
+  pending: PendingAction | null;
+  reaction: ReactionWindow | null;
+  awaiting: AwaitingInput | null;
+  eliminatedOrder: string[];
+  winnerId: string | null;
+  turnEndsAt: number | null;
+  inputEndsAt: number | null;
+  history: HistoryEntry[];
+}
+
+export type Command =
+  | { type: 'PLAY_CARDS'; playerId: string; cardIds: string[]; targetId?: string; namedType?: CardType }
+  | { type: 'NOPE'; playerId: string; cardId: string }
+  | { type: 'PASS'; playerId: string }
+  | { type: 'DRAW'; playerId: string }
+  | { type: 'PLACE_KITTEN'; playerId: string; index: number }
+  | { type: 'GIVE_CARD'; playerId: string; cardId: string }
+  | { type: 'PICK_CARD'; playerId: string; index: number }
+  | { type: 'CHOOSE_DISCARD'; playerId: string; cardId: string }
+  | { type: 'PLAYER_LEFT'; playerId: string }
+  /** Timer-driven transitions; the server schedules them, the engine stays pure. */
+  | { type: 'TICK'; now: number };
+
+export interface EngineOptions {
+  nopeWindowMs: number;
+  responseTimeoutMs: number;
+  turnTimeoutMs: number;
+}
+
+export interface Rng {
+  /** Uniform integer in [0, maxExclusive). */
+  int(maxExclusive: number): number;
+  shuffle<T>(items: T[]): T[];
+}
+
+export interface EngineCtx {
+  rng: Rng;
+  now: number;
+  options: EngineOptions;
+  newId: () => string;
+}
+
+export interface PlayerView {
+  version: number;
+  profileId: ProfileId;
+  phase: Phase;
+  youId: string;
+  yourHand: Card[];
+  players: Array<{
+    id: string;
+    nickname: string;
+    seat: number;
+    alive: boolean;
+    handCount: number;
+    turnsRemaining: number;
+    connected: boolean;
+  }>;
+  currentPlayerId: string;
+  deckCount: number;
+  discard: Card[];
+  deadKittens: Card[];
+  pending: {
+    actorId: string;
+    lastActorId: string;
+    effectKind: Effect['kind'];
+    cardTypes: CardType[];
+    targetId: string | null;
+    nopes: number;
+  } | null;
+  reaction: { endsAt: number; ms: number; nopes: number } | null;
+  awaiting: {
+    kind: AwaitingInput['kind'];
+    playerId: string;
+    isMine: boolean;
+    /** Target player id for pair_pick (face-down card selection). */
+    targetId?: string;
+    /** Requester player id for favor_give / triple_give. */
+    requesterId?: string;
+    /** Named card type for triple_give. */
+    namedType?: CardType;
+    /** Only for the chooser of a five-card combo: discard cards they may take. */
+    discardChoiceIds?: string[];
+  } | null;
+  turnEndsAt: number | null;
+  inputEndsAt: number | null;
+  winnerId: string | null;
+  eliminatedOrder: string[];
+  history: HistoryEntry[];
+}
+
+export interface ApplyOk {
+  ok: true;
+  state: GameState;
+  events: DomainEvent[];
+}
+
+export interface ApplyErr {
+  ok: false;
+  state: GameState;
+  error: { code: string; message: string };
+}
+
+export type ApplyResult = ApplyOk | ApplyErr;

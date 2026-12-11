@@ -1,0 +1,9 @@
+node_modules
+.git
+.agents
+.ua
+tools/asset-extract/.venv
+tools/asset-extract/contact-sheet.*
+apps/web/dist
+*.log
+.env
