@@ -6,6 +6,7 @@ import { CardView } from '../components/CardView';
 import { Modal } from '../components/ui';
 import { cardName, formatPlayedLabel } from '../lib/cards';
 import { formatHistory } from '../lib/history';
+import { clearSession } from '../lib/session';
 import { secondsLeft, useNow } from '../lib/time';
 import { useGame } from '../store';
 
@@ -150,6 +151,7 @@ export function GameBoard({ room }: { room: RoomView }) {
   async function leave() {
     if (!window.confirm('Rời trận đồng nghĩa với bị loại. Bạn chắc chứ?')) return;
     await emit('room:leave');
+    clearSession(room.roomCode);
     disconnect();
     navigate('/');
   }
@@ -167,12 +169,33 @@ export function GameBoard({ room }: { room: RoomView }) {
   const lastDiscardCards = useMemo(() => latestDiscardGroup(game), [game]);
   const turnLeft = secondsLeft(game.turnEndsAt, now);
   const current = game.players.find((p) => p.id === game.currentPlayerId);
+  const nextPlayer = useMemo(() => {
+    const ordered = game.players.slice().sort((a, b) => a.seat - b.seat);
+    const idx = ordered.findIndex((p) => p.id === game.currentPlayerId);
+    if (idx === -1) return null;
+    for (let step = 1; step <= ordered.length; step += 1) {
+      const candidate = ordered[(idx + step) % ordered.length]!;
+      if (candidate.alive && candidate.id !== game.currentPlayerId) return candidate;
+    }
+    return null;
+  }, [game.players, game.currentPlayerId]);
   const lastSelected = selCards[selCards.length - 1];
 
   return (
     <div className="board">
       <header className="board__top">
-        <span className="code-chip">{room.roomCode}</span>
+        <div className="row wrap">
+          <span className="code-chip">{room.roomCode}</span>
+          {current && nextPlayer && (
+            <span className="turn-order" aria-label="Thứ tự lượt chơi">
+              <strong>{current.id === game.youId ? `${current.nickname} (bạn)` : current.nickname}</strong>
+              <span className="muted">→ Tiếp theo:</span>
+              <strong className="turn-order__next">
+                {nextPlayer.id === game.youId ? `${nextPlayer.nickname} (bạn)` : nextPlayer.nickname}
+              </strong>
+            </span>
+          )}
+        </div>
         <div className="row">
           <button type="button" className="icon-btn board__history-btn" onClick={() => setShowHistory(true)} aria-label="Lịch sử">
             <History size={20} />

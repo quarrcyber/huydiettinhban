@@ -53,10 +53,13 @@ describe('RoomManager & RoomActor', () => {
     expect(started.ok).toBe(true);
     expect(room.status).toBe('playing');
 
-    // Join rejected while game in progress
+    // New player joining mid-match waits in the lobby without disturbing the active game
     const lateJoin = room.joinLobby('Minh');
-    expect(lateJoin.ok).toBe(false);
-    if (!lateJoin.ok) expect(lateJoin.code).toBe('GAME_IN_PROGRESS');
+    expect(lateJoin.ok).toBe(true);
+    if (lateJoin.ok) {
+      expect(lateJoin.data!.room.youInLobby).toBe(true);
+      expect(room.game?.players).toHaveLength(2);
+    }
 
     // Idempotent commandId replay
     const cmdId = randomUUID();
@@ -83,6 +86,11 @@ describe('RoomManager & RoomActor', () => {
     const s1New = fakeSocket('s1-new');
     room.attachSocket(created.playerId, s1New);
     expect(s1.disconnected).toBe(true);
+
+    // Leaving during match when only 1 connected player remains cancels the room immediately
+    room.leaveRoom(joined.data!.playerId);
+    expect(mgr.getRoom(created.roomCode)).toBeUndefined();
+    expect(s1New.sent.some((m) => m.event === 'room:closed')).toBe(true);
 
     mgr.disposeAll();
   });

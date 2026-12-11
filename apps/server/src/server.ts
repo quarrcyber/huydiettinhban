@@ -136,6 +136,9 @@ export async function createServer(opts?: { publicOrigin?: string; corsOrigin?: 
 
   const io = new SocketIOServer(app.server, {
     cors: { origin: corsOrigin },
+    // Generous pingTimeout prevents background browser tabs or brief Wi-Fi drops from disconnecting mid-match.
+    pingInterval: 25_000,
+    pingTimeout: 60_000,
   });
 
   io.use((socket, next) => {

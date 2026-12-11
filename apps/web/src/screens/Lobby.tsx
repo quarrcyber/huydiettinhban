@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BookOpen, Check, Copy, Crown, Link2, LogOut, Play, Share2, UserX, Wifi, WifiOff } from 'lucide-react';
 import type { RoomView } from '@ek/protocol';
 import { Modal } from '../components/ui';
+import { clearSession } from '../lib/session';
 import { useGame } from '../store';
 
 const PROFILE_LABEL: Record<string, string> = {
@@ -38,6 +39,7 @@ export function Lobby({ room }: { room: RoomView }) {
 
   async function leave() {
     await emit('room:leave');
+    clearSession(room.roomCode);
     disconnect();
     navigate('/');
   }

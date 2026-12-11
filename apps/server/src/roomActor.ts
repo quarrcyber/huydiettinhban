@@ -44,6 +44,8 @@ const DEFAULT_ENGINE_OPTIONS: EngineOptions = {
 };
 
 const HOST_TRANSFER_DELAY_MS = 30_000;
+/** Matches the 10-minute device session TTL so a disconnected player can rejoin from the same browser. */
+const SOLO_CLOSE_DELAY_MS = 10 * 60_000;
 const EMPTY_ROOM_TTL_MS = 10 * 60_000;
 const COMMAND_LRU_LIMIT = 200;
 
@@ -61,11 +63,13 @@ export class RoomActor {
   private queue: Promise<void> = Promise.resolve();
   private gameTimer: ReturnType<typeof setTimeout> | null = null;
   private hostTransferTimer: ReturnType<typeof setTimeout> | null = null;
+  private soloCloseTimer: ReturnType<typeof setTimeout> | null = null;
   private emptyRoomTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly onExpired: (code: string) => void;
   private readonly onSessionRegistered: (tokenHash: string, roomCode: string, playerId: string) => void;
   private readonly onSessionRevoked: (tokenHash: string) => void;
   private readonly engineOptions: EngineOptions;
+  private readonly soloCloseDelayMs: number;
   private readonly persistence: Persistence | undefined;
 
   constructor(opts: {
@@ -76,6 +80,7 @@ export class RoomActor {
     onSessionRegistered: (tokenHash: string, roomCode: string, playerId: string) => void;
     onSessionRevoked: (tokenHash: string) => void;
     engineOptions?: EngineOptions;
+    soloCloseDelayMs?: number;
     persistence?: Persistence;
   }) {
     this.code = opts.code;
@@ -84,6 +89,7 @@ export class RoomActor {
     this.onSessionRegistered = opts.onSessionRegistered;
     this.onSessionRevoked = opts.onSessionRevoked;
     this.engineOptions = opts.engineOptions ?? DEFAULT_ENGINE_OPTIONS;
+    this.soloCloseDelayMs = opts.soloCloseDelayMs ?? SOLO_CLOSE_DELAY_MS;
     this.persistence = opts.persistence;
 
     const hostId = newId();
@@ -177,9 +183,6 @@ export class RoomActor {
   // -------------------------------------------------------------------------
 
   joinLobby(nickname: string): AckResponse<{ playerId: string; sessionToken: string; room: RoomView }> {
-    if (this.status === 'playing') {
-      return { ok: false, code: 'GAME_IN_PROGRESS', message: 'Phòng đang trong trận.' };
-    }
     if (this.players.length >= this.maxPlayers) {
       return { ok: false, code: 'ROOM_FULL', message: 'Phòng đã đầy.' };
     }
@@ -196,6 +199,7 @@ export class RoomActor {
     const playerId = newId();
     const sessionToken = generateSessionToken();
     const tokenHash = hashToken(sessionToken);
+    // New players joining while a match is running wait in the lobby for the next match.
     this.players.push({
       id: playerId,
       nickname: clean,
@@ -229,6 +233,9 @@ export class RoomActor {
     player.socket = socket;
     player.isConnected = true;
     this.clearEmptyTimer();
+    if (this.connectedCount() >= 2) {
+      this.clearSoloCloseTimer();
+    }
 
     if (player.id === this.hostPlayerId) {
       this.clearHostTransferTimer();
@@ -257,8 +264,44 @@ export class RoomActor {
       this.scheduleHostTransfer();
     }
 
+    // If a room with >= 2 players drops to <= 1 connected player, schedule room cancellation.
+    if (this.players.length >= 2 && this.connectedCount() <= 1) {
+      this.scheduleSoloClose();
+    }
+
     this.scheduleEmptyTimerIfNeeded();
     this.broadcastRoomState();
+  }
+
+  private connectedCount(): number {
+    return this.players.filter((p) => p.isConnected).length;
+  }
+
+  private closeRoom(message: string): void {
+    for (const p of this.players) {
+      p.socket?.emit('room:closed', { roomCode: this.code, reason: 'NOT_ENOUGH_PLAYERS', message });
+    }
+    this.dispose();
+    this.onExpired(this.code);
+  }
+
+  private scheduleSoloClose(): void {
+    if (this.soloCloseTimer) return;
+    this.soloCloseTimer = setTimeout(() => {
+      void this.enqueue(() => {
+        this.soloCloseTimer = null;
+        if (this.players.length >= 2 && this.connectedCount() <= 1) {
+          this.closeRoom('Phòng đã bị hủy vì người chơi mất kết nối và chỉ còn 1 người.');
+        }
+      });
+    }, this.soloCloseDelayMs);
+  }
+
+  private clearSoloCloseTimer(): void {
+    if (this.soloCloseTimer) {
+      clearTimeout(this.soloCloseTimer);
+      this.soloCloseTimer = null;
+    }
   }
 
   setReady(playerId: string, ready: boolean): AckResponse {
@@ -367,6 +410,10 @@ export class RoomActor {
       player.socket?.disconnect('LEFT');
       player.socket = null;
       this.onSessionRevoked(player.tokenHash);
+      if (this.connectedCount() <= 1) {
+        this.closeRoom('Phòng đã bị hủy vì chỉ còn 1 người chơi.');
+        return { ok: true };
+      }
       if (player.id === this.hostPlayerId) this.transferHostNow();
       this.scheduleEmptyTimerIfNeeded();
       return { ok: true };
@@ -660,6 +707,7 @@ export class RoomActor {
   dispose(): void {
     this.clearGameTimer();
     this.clearHostTransferTimer();
+    this.clearSoloCloseTimer();
     this.clearEmptyTimer();
     for (const p of this.players) {
       this.onSessionRevoked(p.tokenHash);

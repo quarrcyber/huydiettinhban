@@ -1,15 +1,33 @@
-import { useState, type FormEvent } from 'react';
-import { Bomb, LogIn, Plus } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Bomb, LogIn, Plus, RotateCcw } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
-import { loadNickname, saveNickname, saveSession } from '../lib/session';
+import { clearSession, loadActiveRoomCode, loadNickname, saveNickname, saveSession } from '../lib/session';
 import { useGame } from '../store';
 
 export function Home() {
   const navigate = useGame((s) => s.navigate);
   const [nickname, setNickname] = useState(loadNickname);
   const [code, setCode] = useState('');
+  const [rejoinCode, setRejoinCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const active = loadActiveRoomCode();
+    if (!active) return;
+    let alive = true;
+    api
+      .checkRoom(active)
+      .then((res) => {
+        if (!alive) return;
+        if (res.exists) setRejoinCode(active);
+        else clearSession(active);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const nickOk = nickname.trim().length >= 1 && nickname.trim().length <= 20;
 
@@ -54,6 +72,16 @@ export function Home() {
       </section>
 
       <section className="panel home__panel">
+        {rejoinCode && (
+          <button
+            type="button"
+            className="btn btn--accent btn--block"
+            onClick={() => navigate(`/${rejoinCode}`)}
+          >
+            <RotateCcw size={18} /> Quay lại phòng {rejoinCode}
+          </button>
+        )}
+
         <label className="field">
           <span>Tên hiển thị</span>
           <input

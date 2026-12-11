@@ -1,5 +1,6 @@
 import { Crown, LogOut, RotateCcw, Skull } from 'lucide-react';
 import type { RoomView } from '@ek/protocol';
+import { clearSession } from '../lib/session';
 import { useGame } from '../store';
 
 export function Result({ room }: { room: RoomView }) {
@@ -15,6 +16,7 @@ export function Result({ room }: { room: RoomView }) {
 
   async function leave() {
     await emit('room:leave');
+    clearSession(room.roomCode);
     disconnect();
     navigate('/');
   }

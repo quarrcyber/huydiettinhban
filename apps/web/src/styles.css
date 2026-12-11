@@ -222,7 +222,13 @@ button.card:disabled { cursor: default; }
   grid-template-areas: 'top' 'opps' 'table' 'hand';
   overflow: hidden;
 }
-.board__top { grid-area: top; display: flex; justify-content: space-between; align-items: center; padding: 0.4rem 0.75rem; }
+.board__top { grid-area: top; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.4rem 0.75rem; }
+.turn-order {
+  display: inline-flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;
+  padding: 0.2rem 0.65rem; border-radius: 999px; font-size: 0.85rem;
+  background: var(--panel); border: 1px solid var(--border);
+}
+.turn-order__next { color: var(--accent); }
 .opponents {
   grid-area: opps; display: flex; gap: 0.5rem; padding: 0.25rem 0.75rem 0.5rem;
   overflow-x: auto; scrollbar-width: thin;
@@ -299,16 +305,14 @@ button.card:disabled { cursor: default; }
   scrollbar-width: thin;
 }
 .hand-slot {
-  position: relative; flex: none; z-index: 1;
+  position: relative; flex: none;
   cursor: grab; border-radius: 12px;
   transition: transform 0.12s, opacity 0.12s;
 }
 .hand-slot + .hand-slot { margin-left: calc(var(--hand-card-w) * -0.5); }
-.hand-slot--selected { z-index: 10; }
-.hand-slot:hover, .hand-slot:focus-within { z-index: 25; }
 .hand-slot:active { cursor: grabbing; }
 .hand-slot--dragging { opacity: 0.45; }
-.hand-slot--over { transform: translateX(8px); box-shadow: -3px 0 0 var(--accent); z-index: 30; }
+.hand-slot--over { transform: translateX(8px); box-shadow: -3px 0 0 var(--accent); }
 .face-down-pick {
   display: grid; justify-items: center; gap: 0.25rem;
   background: none; border: 0; padding: 0.25rem; border-radius: 10px;

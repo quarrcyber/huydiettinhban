@@ -3,7 +3,7 @@ import { io, type Socket } from 'socket.io-client';
 import type { CardType, DomainEvent } from '@ek/engine';
 import type { AckResponse, GameUpdatePacket, RoomView } from '@ek/protocol';
 import { cardName, formatPlayedLabel } from './lib/cards';
-import { clearSession, type StoredSession } from './lib/session';
+import { clearSession, touchSession, type StoredSession } from './lib/session';
 
 export type Route = { name: 'home' } | { name: 'room'; code: string };
 export type Connection = 'idle' | 'connecting' | 'connected' | 'lost' | 'replaced' | 'unauthorized';
@@ -67,7 +67,11 @@ export const useGame = create<State>((set, get) => ({
     const s = io({ auth: { roomCode: code, sessionToken: session.sessionToken }, transports: ['websocket', 'polling'] });
     socket = s;
 
-    s.on('connect', () => set({ connection: 'connected' }));
+    s.on('connect', () => {
+      touchSession(code);
+      set({ connection: 'connected' });
+      s.emit('sync:request');
+    });
     s.on('disconnect', (reason) => {
       if (socket !== s) return;
       // Server-side kicks/replacements arrive as explicit events first.
@@ -84,7 +88,10 @@ export const useGame = create<State>((set, get) => ({
       }
     });
 
-    s.on('room:state', (room: RoomView) => set({ room }));
+    s.on('room:state', (room: RoomView) => {
+      touchSession(code);
+      set({ room });
+    });
     s.on('game:update', (packet: GameUpdatePacket) => {
       const room = get().room;
       if (!room) return;
@@ -106,6 +113,13 @@ export const useGame = create<State>((set, get) => ({
       s.disconnect();
       set({ room: null, connection: 'idle' });
       get().toast('Bạn đã bị chủ phòng mời ra.', 'error');
+      get().navigate('/', true);
+    });
+    s.on('room:closed', (payload: { message?: string } | undefined) => {
+      clearSession(code);
+      s.disconnect();
+      set({ room: null, connection: 'idle' });
+      get().toast(payload?.message ?? 'Phòng đã bị hủy vì chỉ còn 1 người.', 'error');
       get().navigate('/', true);
     });
   },

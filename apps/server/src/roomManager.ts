@@ -3,9 +3,12 @@ import type { Persistence } from './db/persistence.js';
 import { RoomActor } from './roomActor.js';
 import { generateRoomCode, hashToken } from './rng.js';
 
+export const SESSION_TTL_MS = 10 * 60_000;
+
 export interface SessionRecord {
   roomCode: string;
   playerId: string;
+  expiresAt: number;
 }
 
 export class RoomManager {
@@ -28,7 +31,11 @@ export class RoomManager {
         this.rooms.delete(expiredCode);
       },
       onSessionRegistered: (tokenHash, roomCode, playerId) => {
-        this.sessions.set(tokenHash, { roomCode, playerId });
+        this.sessions.set(tokenHash, {
+          roomCode,
+          playerId,
+          expiresAt: Date.now() + SESSION_TTL_MS,
+        });
       },
       onSessionRevoked: (tokenHash) => {
         this.sessions.delete(tokenHash);
@@ -63,9 +70,16 @@ export class RoomManager {
   }
 
   resolveSession(sessionToken: string, roomCode: string): SessionRecord | null {
-    const rec = this.sessions.get(hashToken(sessionToken));
+    const hash = hashToken(sessionToken);
+    const rec = this.sessions.get(hash);
     if (!rec) return null;
+    if (Date.now() > rec.expiresAt) {
+      this.sessions.delete(hash);
+      return null;
+    }
     if (rec.roomCode !== roomCode.trim().toUpperCase()) return null;
+    // Sliding 10-minute renewal on reconnect.
+    rec.expiresAt = Date.now() + SESSION_TTL_MS;
     return rec;
   }
 

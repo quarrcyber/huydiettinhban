@@ -9,7 +9,7 @@ import { Result } from './Result';
 
 type Gate =
   | { kind: 'checking' }
-  | { kind: 'form' }
+  | { kind: 'form'; matchActive: boolean }
   | { kind: 'blocked'; message: string }
   | { kind: 'session' };
 
@@ -44,9 +44,8 @@ export function RoomScreen({ code }: { code: string }) {
       .then((r) => {
         if (!alive) return;
         if (!r.exists) setGate({ kind: 'blocked', message: BLOCK_MESSAGES.ROOM_NOT_FOUND! });
-        else if (r.status === 'playing') setGate({ kind: 'blocked', message: BLOCK_MESSAGES.GAME_IN_PROGRESS! });
         else if ((r.playerCount ?? 0) >= (r.maxPlayers ?? 9)) setGate({ kind: 'blocked', message: BLOCK_MESSAGES.ROOM_FULL! });
-        else setGate({ kind: 'form' });
+        else setGate({ kind: 'form', matchActive: r.status === 'playing' });
       })
       .catch((e: unknown) => {
         if (alive) setGate({ kind: 'blocked', message: e instanceof ApiError ? e.message : 'Lỗi kết nối.' });
@@ -72,7 +71,7 @@ export function RoomScreen({ code }: { code: string }) {
       </Centered>
     );
   }
-  if (gate.kind === 'form') return <JoinForm code={code} onJoined={() => setGate({ kind: 'session' })} />;
+  if (gate.kind === 'form') return <JoinForm code={code} matchActive={gate.matchActive} onJoined={() => setGate({ kind: 'session' })} />;
 
   if (connection === 'replaced') {
     return (
@@ -115,7 +114,7 @@ export function RoomScreen({ code }: { code: string }) {
   );
 }
 
-function JoinForm({ code, onJoined }: { code: string; onJoined: () => void }) {
+function JoinForm({ code, matchActive, onJoined }: { code: string; matchActive: boolean; onJoined: () => void }) {
   const [nickname, setNickname] = useState(loadNickname);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -149,6 +148,9 @@ function JoinForm({ code, onJoined }: { code: string; onJoined: () => void }) {
         <h1>
           Vào phòng <span className="code-chip">{code}</span>
         </h1>
+        {matchActive && (
+          <p className="note">Phòng đang trong trận — bạn sẽ vào phòng chờ và tham gia ngay ván tiếp theo.</p>
+        )}
         <label className="field">
           <span>Tên hiển thị</span>
           <input value={nickname} onChange={(e) => setNickname(e.target.value)} maxLength={20} autoFocus />
