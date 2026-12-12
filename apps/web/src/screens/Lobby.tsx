@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BookOpen, Check, Copy, Crown, Link2, LogOut, Play, Share2, UserX, Wifi, WifiOff } from 'lucide-react';
 import type { RoomView } from '@ek/protocol';
 import { Modal } from '../components/ui';
+import { preloadDeckImages } from '../lib/cards';
 import { clearSession } from '../lib/session';
 import { useGame } from '../store';
 
@@ -29,6 +30,11 @@ export function Lobby({ room }: { room: RoomView }) {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [matchActive, room.lobbyExpiresAt]);
+
+  // Preload card artwork for active editions while players wait in the lobby.
+  useEffect(() => {
+    preloadDeckImages(room.editions);
+  }, [room.editions]);
   const notBackYet = room.players.filter((p) => !p.inLobby);
   const notReady = room.players.filter((p) => p.inLobby && !p.isHost && !p.isReady);
   const canStart =
@@ -83,7 +89,7 @@ export function Lobby({ room }: { room: RoomView }) {
           </label>
 
           <div className="edition-card__art">
-            <img src="/assets/ui/edition-original.jpg" alt="Exploding Kittens Original Edition" />
+            <img src="/assets/ui/edition-original.webp" alt="Exploding Kittens Original Edition" />
           </div>
 
           <p className="edition-card__meta muted">
@@ -115,7 +121,7 @@ export function Lobby({ room }: { room: RoomView }) {
           </label>
 
           <div className="edition-card__art">
-            <img src="/assets/ui/edition-imploding.jpg" alt="Imploding Kittens Expansion" />
+            <img src="/assets/ui/edition-imploding.webp" alt="Imploding Kittens Expansion" />
           </div>
 
           <p className="edition-card__meta muted">

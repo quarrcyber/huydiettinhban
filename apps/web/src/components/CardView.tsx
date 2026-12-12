@@ -1,8 +1,8 @@
+import { memo, type CSSProperties } from 'react';
 import type { CardType } from '@ek/engine';
 import { cardDef } from '@ek/engine';
 import { ArrowDownToLine, Cat, Crosshair, Eye, Flame, RefreshCw } from 'lucide-react';
 import { motion } from 'motion/react';
-import type { CSSProperties } from 'react';
 import { CARD_BACK_IMAGE, cardImage } from '../lib/cards';
 
 interface Props {
@@ -25,13 +25,22 @@ const FALLBACK_LOOK: Partial<Record<CardType, { bg: string; fg: string; icon: ty
   targeted_attack: { bg: '#c2410c', fg: '#fff7ed', icon: Crosshair },
 };
 
-export function CardView({ type, cardId, faceDown, size = 'md', selected, disabled, onClick, label }: Props) {
+export const CardView = memo(function CardView({
+  type,
+  cardId,
+  faceDown,
+  size = 'md',
+  selected,
+  disabled,
+  onClick,
+  label,
+}: Props) {
   const cls = `card card--${size}${selected ? ' card--selected' : ''}${faceDown || !type ? ' card--back' : ''}`;
 
   if (faceDown || !type) {
     return (
       <div className={cls} aria-label={label ?? 'Lá bài úp'}>
-        <img className="card__img" src={CARD_BACK_IMAGE} alt={label ?? 'Mặt sau lá bài'} draggable={false} />
+        <img className="card__img" src={CARD_BACK_IMAGE} alt={label ?? 'Mặt sau lá bài'} decoding="async" draggable={false} />
       </div>
     );
   }
@@ -47,7 +56,7 @@ export function CardView({ type, cardId, faceDown, size = 'md', selected, disabl
 
   const content = src ? (
     <>
-      <img className="card__img" src={src} alt={def.nameVn} draggable={false} />
+      <img className="card__img" src={src} alt={def.nameVn} decoding="async" draggable={false} />
       <span className="card__tag">{def.nameVn}</span>
     </>
   ) : (
@@ -69,7 +78,6 @@ export function CardView({ type, cardId, faceDown, size = 'md', selected, disabl
   return (
     <motion.button
       type="button"
-      layout
       className={cls}
       onClick={onClick}
       disabled={disabled}
@@ -82,4 +90,4 @@ export function CardView({ type, cardId, faceDown, size = 'md', selected, disabl
       {content}
     </motion.button>
   );
-}
+});

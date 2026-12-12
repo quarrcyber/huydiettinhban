@@ -558,7 +558,8 @@ export class RoomActor {
     this.clearLobbyIdleTimer();
     this.game = state;
     this.status = 'playing';
-    this.syncPostCommand(events);
+    // room:state already carries the full projected game view, so skip the redundant game:update packet on start.
+    this.syncPostCommand(events, false);
     this.broadcastRoomState();
     return { ok: true, version: state.version };
   }
@@ -645,9 +646,11 @@ export class RoomActor {
       return { ok: false, code: 'WRONG_PHASE', message: 'Phòng chưa ở trong trận.' };
     }
 
-    // Optimistic version check; relaxed for NOPE while ReactionWindow is still open (M3 §4.1).
+    // Optimistic version check; relaxed for NOPE in ReactionWindow and rapid manual SHUFFLE_DECK clicks.
     const isNopeInOpenWindow = cmd.type === 'NOPE' && this.game.phase === 'ReactionWindow';
-    if (!isNopeInOpenWindow && expectedVersion !== this.game.version) {
+    const isShuffleInWindow =
+      cmd.type === 'SHUFFLE_DECK' && this.game.phase === 'AwaitingInput' && this.game.awaiting?.kind === 'shuffle_deck';
+    if (!isNopeInOpenWindow && !isShuffleInWindow && expectedVersion !== this.game.version) {
       return { ok: false, code: 'STALE', message: 'Trạng thái đã thay đổi, đang đồng bộ lại.' };
     }
 
@@ -674,7 +677,7 @@ export class RoomActor {
     }
   }
 
-  private syncPostCommand(events: DomainEvent[]): void {
+  private syncPostCommand(events: DomainEvent[], broadcastUpdate = true): void {
     if (!this.game) return;
     const justFinished = this.game.phase === 'GameOver';
     if (justFinished) {
@@ -684,14 +687,16 @@ export class RoomActor {
       this.scheduleNextGameTimer();
     }
 
-    for (const p of this.players) {
-      if (!p.socket) continue;
-      const packet: GameUpdatePacket = {
-        version: this.game.version,
-        events: filterEventsForPlayer(events, p.id),
-        view: projectState(this.game, p.id),
-      };
-      p.socket.emit('game:update', packet);
+    if (broadcastUpdate) {
+      for (const p of this.players) {
+        if (!p.socket) continue;
+        const packet: GameUpdatePacket = {
+          version: this.game.version,
+          events: filterEventsForPlayer(events, p.id),
+          view: projectState(this.game, p.id),
+        };
+        p.socket.emit('game:update', packet);
+      }
     }
 
     if (justFinished) {

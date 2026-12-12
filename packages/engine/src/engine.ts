@@ -835,7 +835,7 @@ function handlePickCard(
   emit(state, events, 'card:lost', { toId: actor.id, card: stolen }, { now: ctx.now, to: target.id });
 }
 
-/** §5: Shuffle — player manually clicks Shuffle within 10s (or server auto-shuffles on timeout). */
+/** §5: Shuffle — player may click Shuffle multiple times within 10s, or finish early with done=true. */
 function handleShuffleDeck(
   state: GameState,
   cmd: Extract<Command, { type: 'SHUFFLE_DECK' }>,
@@ -848,11 +848,28 @@ function handleShuffleDeck(
   if (state.awaiting.playerId !== cmd.playerId) {
     throw new RuleError('NOT_YOUR_CHOICE', 'Không phải lượt xào bài của bạn.');
   }
+
+  const count = state.awaiting.shuffledCount ?? 0;
+  if (cmd.done) {
+    if (count === 0) {
+      state.deck = ctx.rng.shuffle(state.deck);
+      emit(
+        state,
+        events,
+        'effect:shuffle',
+        { actorId: cmd.playerId, deckCount: state.deck.length, auto: false },
+        { now: ctx.now },
+      );
+    }
+    state.awaiting = null;
+    state.inputEndsAt = null;
+    state.phase = 'AwaitingAction';
+    state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+    return;
+  }
+
   state.deck = ctx.rng.shuffle(state.deck);
-  state.awaiting = null;
-  state.inputEndsAt = null;
-  state.phase = 'AwaitingAction';
-  state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+  state.awaiting = { ...state.awaiting, shuffledCount: count + 1 };
   emit(
     state,
     events,
@@ -1084,18 +1101,21 @@ function autoAnswer(state: GameState, ctx: EngineCtx, events: DomainEvent[]): vo
   }
 
   if (awaiting.kind === 'shuffle_deck') {
-    state.deck = ctx.rng.shuffle(state.deck);
+    const alreadyShuffled = (awaiting.shuffledCount ?? 0) > 0;
+    if (!alreadyShuffled) {
+      state.deck = ctx.rng.shuffle(state.deck);
+      emit(
+        state,
+        events,
+        'effect:shuffle',
+        { actorId: awaiting.playerId, deckCount: state.deck.length, auto: true },
+        { now: ctx.now },
+      );
+    }
     state.awaiting = null;
     state.inputEndsAt = null;
     state.phase = 'AwaitingAction';
     state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
-    emit(
-      state,
-      events,
-      'effect:shuffle',
-      { actorId: awaiting.playerId, deckCount: state.deck.length, auto: true },
-      { now: ctx.now },
-    );
     return;
   }
 

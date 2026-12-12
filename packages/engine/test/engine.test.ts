@@ -468,15 +468,34 @@ describe('card effects, combos, Nope chain, Defuse, and PLAYER_LEFT', () => {
     expect(afterNope.state.awaiting?.kind).toBe('shuffle_deck');
     expect(afterNope.state.inputEndsAt).toBe(p1.state.reaction!.endsAt + 1 + 10_000);
 
-    const manual = applyCommand(
+    // Rapid multi-click manual shuffle stays in AwaitingInput until done=true or 10s timeout
+    const manual1 = applyCommand(
       afterNope.state,
       { type: 'SHUFFLE_DECK', playerId: 'p1' },
+      { ...ctx, now: p1.state.reaction!.endsAt + 1500 },
+    );
+    expect(manual1.ok).toBe(true);
+    if (!manual1.ok) return;
+    expect(manual1.state.phase).toBe('AwaitingInput');
+    expect(manual1.events.some((e) => e.type === 'effect:shuffle' && e.payload.auto === false)).toBe(true);
+
+    const manual2 = applyCommand(
+      manual1.state,
+      { type: 'SHUFFLE_DECK', playerId: 'p1' },
       { ...ctx, now: p1.state.reaction!.endsAt + 2000 },
+    );
+    expect(manual2.ok).toBe(true);
+    if (!manual2.ok) return;
+    expect(manual2.state.phase).toBe('AwaitingInput');
+
+    const manual = applyCommand(
+      manual2.state,
+      { type: 'SHUFFLE_DECK', playerId: 'p1', done: true },
+      { ...ctx, now: p1.state.reaction!.endsAt + 2500 },
     );
     expect(manual.ok).toBe(true);
     if (!manual.ok) return;
     expect(manual.state.phase).toBe('AwaitingAction');
-    expect(manual.events.some((e) => e.type === 'effect:shuffle' && e.payload.auto === false)).toBe(true);
 
     // 2. Timeout after 10s -> auto-shuffles
     const p2 = applyCommand(manual.state, { type: 'PLAY_CARDS', playerId: 'p1', cardIds: ['sh-2'] }, ctx);

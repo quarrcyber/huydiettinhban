@@ -36,6 +36,8 @@ interface State {
   disconnect(): void;
   emit(event: string, payload?: unknown): Promise<AckResponse>;
   command(event: string, payload?: Record<string, unknown>): Promise<AckResponse>;
+  /** Fire-and-forget throttled activity heartbeat (no ACK/timeout timer). */
+  pingActivity(): void;
   toast(text: string, tone?: Toast['tone']): void;
   dismissFuture(): void;
   markPassed(key: string): void;
@@ -43,6 +45,8 @@ interface State {
 
 let socket: Socket | null = null;
 let seq = 0;
+let lastActivityPingAt = 0;
+const ACTIVITY_THROTTLE_MS = 3000;
 
 export function parseRoute(pathname: string): Route {
   const code = pathname.replace(/^\/+|\/+$/g, '');
@@ -70,7 +74,7 @@ export const useGame = create<State>((set, get) => ({
   connect(code, session) {
     get().disconnect();
     set({ connection: 'connecting' });
-    const s = io({ auth: { roomCode: code, sessionToken: session.sessionToken }, transports: ['polling', 'websocket'] });
+    const s = io({ auth: { roomCode: code, sessionToken: session.sessionToken }, transports: ['websocket', 'polling'] });
     socket = s;
 
     s.on('connect', () => {
@@ -169,6 +173,14 @@ export const useGame = create<State>((set, get) => ({
       else get().toast(res.message, 'error');
     }
     return res;
+  },
+
+  pingActivity() {
+    if (!socket || !socket.connected) return;
+    const now = Date.now();
+    if (now - lastActivityPingAt < ACTIVITY_THROTTLE_MS) return;
+    lastActivityPingAt = now;
+    socket.emit('game:activity');
   },
 
   toast(text, tone = 'info') {

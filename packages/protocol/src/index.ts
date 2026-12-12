@@ -168,7 +168,9 @@ export const PickCardPayloadSchema = CommandEnvelopeBase.extend({
   index: z.number().int().nonnegative(),
 });
 
-export const ShuffleDeckPayloadSchema = CommandEnvelopeBase;
+export const ShuffleDeckPayloadSchema = CommandEnvelopeBase.extend({
+  done: z.boolean().optional(),
+});
 
 export const AlterFuturePayloadSchema = CommandEnvelopeBase.extend({
   order: z.array(z.string().min(1)).min(1).max(3),

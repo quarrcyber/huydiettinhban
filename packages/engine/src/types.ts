@@ -95,7 +95,7 @@ export type AwaitingInput =
   | { kind: 'favor_give'; playerId: string; requesterId: string }
   | { kind: 'pair_pick'; playerId: string; targetId: string }
   | { kind: 'triple_give'; playerId: string; requesterId: string; namedType: CardType }
-  | { kind: 'shuffle_deck'; playerId: string }
+  | { kind: 'shuffle_deck'; playerId: string; shuffledCount?: number }
   | { kind: 'alter_future'; playerId: string; count: number }
   | { kind: 'five_choice'; playerId: string; playedCardIds: string[] };
 
@@ -153,7 +153,7 @@ export type Command =
   | { type: 'PLACE_KITTEN'; playerId: string; index: number }
   | { type: 'GIVE_CARD'; playerId: string; cardId: string }
   | { type: 'PICK_CARD'; playerId: string; index: number }
-  | { type: 'SHUFFLE_DECK'; playerId: string }
+  | { type: 'SHUFFLE_DECK'; playerId: string; done?: boolean }
   | { type: 'ALTER_FUTURE'; playerId: string; order: string[] }
   | { type: 'CHOOSE_DISCARD'; playerId: string; cardId: string }
   | { type: 'PLAYER_LEFT'; playerId: string }

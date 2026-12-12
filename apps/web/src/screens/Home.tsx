@@ -68,7 +68,7 @@ export function Home() {
         <h1>
           Exploding Kittens <span>Online</span>
         </h1>
-        <p>Phòng riêng cho 2–9 người (2–5: 1 bộ · 6–9: 2 bộ). Không cần tài khoản, chỉ cần một cái tên.</p>
+        <p>Không cần tài khoản, chỉ cần một cái tên</p>
       </section>
 
       <section className="panel home__panel">

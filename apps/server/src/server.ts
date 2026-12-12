@@ -78,6 +78,13 @@ export async function createServer(opts?: { publicOrigin?: string; corsOrigin?: 
       root: webDistDir,
       prefix: '/',
       wildcard: false,
+      setHeaders: (res, filePath) => {
+        if (filePath.includes('assets')) {
+          res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+        } else if (filePath.endsWith('index.html')) {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      },
     });
   }
 
@@ -363,6 +370,7 @@ export async function createServer(opts?: { publicOrigin?: string; corsOrigin?: 
         return room.handleGameCommand(playerId, p.data.commandId, p.data.expectedVersion, {
           type: 'SHUFFLE_DECK',
           playerId,
+          done: p.data.done,
         });
       }),
     );

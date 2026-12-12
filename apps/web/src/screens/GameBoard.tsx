@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ArrowDown, ArrowLeft, ArrowUp, Eye, History, Hourglass, Layers, LogOut, Shuffle, Skull, WifiOff } from 'lucide-react';
+import { ArrowLeft, Eye, History, Hourglass, Layers, LogOut, Shuffle, Skull, WifiOff } from 'lucide-react';
 import { activeCardTypes, cardDef, isCat, isComboEligible, isFeralCat, type Card, type CardType, type PlayerView } from '@ek/engine';
 import type { RoomView } from '@ek/protocol';
 import { CardView } from '../components/CardView';
@@ -46,8 +46,7 @@ const PLAY_LABEL: Record<Play['kind'], string> = { single: 'Đánh', pair: 'Đá
 
 export function GameBoard({ room }: { room: RoomView }) {
   const game = room.game!;
-  const { command, emit, navigate, disconnect, future, dismissFuture, passedFor, markPassed, targetShuffleSeq, deckShuffleSeq } = useGame();
-  const now = useNow();
+  const { command, emit, pingActivity, navigate, disconnect, future, dismissFuture, passedFor, markPassed, targetShuffleSeq, deckShuffleSeq } = useGame();
   const [selected, setSelected] = useState<string[]>([]);
   const [handOrder, setHandOrder] = useState<string[]>([]);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -126,7 +125,7 @@ export function GameBoard({ room }: { room: RoomView }) {
 
   function toggle(id: string) {
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
-    if (alive) void emit('game:activity');
+    if (alive) pingActivity();
   }
 
   async function send(target: string | null, namedType?: CardType) {
@@ -177,7 +176,6 @@ export function GameBoard({ room }: { room: RoomView }) {
   );
 
   const lastDiscardCards = useMemo(() => latestDiscardGroup(game), [game]);
-  const turnLeft = secondsLeft(game.turnEndsAt, now);
   const current = game.players.find((p) => p.id === game.currentPlayerId);
   const nextPlayer = useMemo(() => {
     const ordered = game.players.slice().sort((a, b) => a.seat - b.seat);
@@ -236,7 +234,7 @@ export function GameBoard({ room }: { room: RoomView }) {
             <p>
               {current.id === game.youId ? <strong>Lượt của bạn</strong> : <>Lượt của <strong>{current.nickname}</strong></>}
               {current.turnsRemaining > 1 && <span className="badge badge--warn">×{current.turnsRemaining}</span>}
-              {turnLeft !== null && <span className="timer">{turnLeft}s</span>}
+              <TurnTimer endsAt={game.turnEndsAt} />
             </p>
           )}
           {game.phase === 'AwaitingInput' && game.awaiting && !game.awaiting.isMine && (
@@ -265,12 +263,24 @@ export function GameBoard({ room }: { room: RoomView }) {
               onClick={() => command('game:draw')}
               aria-label={`Bốc bài, còn ${game.deckCount} lá`}
             >
-              <div key={deckShuffleSeq} className={deckShuffleSeq > 0 ? 'deck-spin' : undefined}>
-                {game.topDeckCard ? (
-                  <CardView type={game.topDeckCard.type} cardId={game.topDeckCard.id} size="lg" />
-                ) : (
-                  <CardView faceDown size="lg" />
-                )}
+              <div className="deck-stack">
+                {deckShuffleSeq > 0 &&
+                  [0, 1, 2, 3].map((i) => (
+                    <div
+                      key={`${deckShuffleSeq}-${i}`}
+                      className={`deck-layer deck-layer--${i}`}
+                      aria-hidden="true"
+                    >
+                      <CardView faceDown size="lg" />
+                    </div>
+                  ))}
+                <div className="deck-top">
+                  {game.topDeckCard ? (
+                    <CardView type={game.topDeckCard.type} cardId={game.topDeckCard.id} size="lg" />
+                  ) : (
+                    <CardView faceDown size="lg" />
+                  )}
+                </div>
               </div>
               <span className="pile__count">
                 <Layers size={14} /> {game.deckCount}
@@ -279,13 +289,22 @@ export function GameBoard({ room }: { room: RoomView }) {
             </button>
 
             {game.awaiting?.isMine && game.awaiting.kind === 'shuffle_deck' && (
-              <button
-                type="button"
-                className="btn btn--accent deck-shuffle-btn"
-                onClick={() => command('game:shuffleDeck')}
-              >
-                <Shuffle size={16} /> Xáo bài ({secondsLeft(game.inputEndsAt, now) ?? 0}s)
-              </button>
+              <div className="deck-shuffle-controls">
+                <button
+                  type="button"
+                  className="btn btn--accent deck-shuffle-btn"
+                  onClick={() => command('game:shuffleDeck')}
+                >
+                  <Shuffle size={16} /> Xáo bài (<SecondsText endsAt={game.inputEndsAt} />)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost deck-shuffle-done"
+                  onClick={() => command('game:shuffleDeck', { done: true })}
+                >
+                  Xong
+                </button>
+              </div>
             )}
           </div>
 
@@ -318,7 +337,6 @@ export function GameBoard({ room }: { room: RoomView }) {
             game={game}
             alive={alive}
             nameOf={nameOf}
-            now={now}
             passed={passedFor === `${game.pending.actorId}-${game.reaction.endsAt}`}
             onPass={async () => {
               markPassed(`${game.pending!.actorId}-${game.reaction!.endsAt}`);
@@ -436,7 +454,6 @@ export function GameBoard({ room }: { room: RoomView }) {
           isImploding={game.awaiting.kind === 'imploding_place'}
           deckCount={game.deckCount}
           endsAt={game.inputEndsAt}
-          now={now}
           onPlace={(index) => command('game:placeKitten', { index })}
         />
       )}
@@ -445,14 +462,13 @@ export function GameBoard({ room }: { room: RoomView }) {
         <AlterFutureModal
           cards={game.awaiting.futureCards}
           endsAt={game.inputEndsAt}
-          now={now}
           onConfirm={(order) => command('game:alterFuture', { order })}
         />
       )}
 
       {game.awaiting?.isMine && game.awaiting.kind === 'favor_give' && (
         <Modal title={`Chọn 1 lá đưa cho ${nameOf(game.awaiting.requesterId ?? lastFavorRequester(game))}`}>
-          <Countdown endsAt={game.inputEndsAt} now={now} />
+          <Countdown endsAt={game.inputEndsAt} />
           <div className="card-grid">
             {hand.map((c) => (
               <CardView key={c.id} type={c.type} cardId={c.id} size="sm" onClick={() => command('game:respondFavor', { cardId: c.id })} />
@@ -463,7 +479,7 @@ export function GameBoard({ room }: { room: RoomView }) {
 
       {game.awaiting?.isMine && game.awaiting.kind === 'pair_pick' && game.awaiting.targetId && (
         <Modal title={`Chọn 1 lá úp trên tay ${nameOf(game.awaiting.targetId)}`}>
-          <Countdown endsAt={game.inputEndsAt} now={now} />
+          <Countdown endsAt={game.inputEndsAt} />
           {targetShuffleSeq > 0 && (
             <p className="note center">{nameOf(game.awaiting.targetId)} vừa xáo lại bài trên tay!</p>
           )}
@@ -489,7 +505,7 @@ export function GameBoard({ room }: { room: RoomView }) {
 
       {game.awaiting?.isMine && game.awaiting.kind === 'triple_give' && game.awaiting.namedType && (
         <Modal title={`${nameOf(game.awaiting.requesterId)} gọi tên ${cardName(game.awaiting.namedType)}! Hãy đưa lá đó`}>
-          <Countdown endsAt={game.inputEndsAt} now={now} />
+          <Countdown endsAt={game.inputEndsAt} />
           <div className="card-grid">
             {hand
               .filter((c) => c.type === game.awaiting?.namedType)
@@ -502,7 +518,7 @@ export function GameBoard({ room }: { room: RoomView }) {
 
       {game.awaiting?.isMine && game.awaiting.kind === 'five_choice' && (
         <Modal title="Chọn 1 lá bất kỳ từ chồng bỏ">
-          <Countdown endsAt={game.inputEndsAt} now={now} />
+          <Countdown endsAt={game.inputEndsAt} />
           <div className="card-grid">
             {game.discard
               .filter((c) => game.awaiting?.discardChoiceIds?.includes(c.id))
@@ -613,12 +629,12 @@ function ReactionBar(props: {
   game: PlayerView;
   alive: boolean;
   nameOf: (id: unknown) => string;
-  now: number;
   passed: boolean;
   onPass: () => void;
   onNope: () => void;
 }) {
-  const { game, alive, nameOf, now, passed, onPass, onNope } = props;
+  const { game, alive, nameOf, passed, onPass, onNope } = props;
+  const now = useNow(150);
   const pending = game.pending!;
   const reaction = game.reaction!;
   const left = Math.max(0, reaction.endsAt - now);
@@ -664,13 +680,11 @@ function DefuseModal({
   isImploding,
   deckCount,
   endsAt,
-  now,
   onPlace,
 }: {
   isImploding: boolean;
   deckCount: number;
   endsAt: number | null;
-  now: number;
   onPlace: (i: number) => void;
 }) {
   const maxPos = deckCount + 1;
@@ -699,7 +713,7 @@ function DefuseModal({
           : 'Gỡ bom thành công! Đặt Mèo Nổ vào đâu?'
       }
     >
-      <Countdown endsAt={endsAt} now={now} />
+      <Countdown endsAt={endsAt} />
       <form className="defuse" onSubmit={submit}>
         <CardView type={isImploding ? 'imploding_kitten' : 'exploding_kitten'} />
         <label className="field defuse__field">
@@ -727,42 +741,69 @@ function DefuseModal({
 function AlterFutureModal({
   cards,
   endsAt,
-  now,
   onConfirm,
 }: {
   cards: Card[];
   endsAt: number | null;
-  now: number;
   onConfirm: (order: string[]) => void;
 }) {
   const [list, setList] = useState<Card[]>(() => cards);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
 
-  function move(idx: number, delta: -1 | 1) {
-    const target = idx + delta;
-    if (target < 0 || target >= list.length) return;
-    const next = list.slice();
-    const tmp = next[idx]!;
-    next[idx] = next[target]!;
-    next[target] = tmp;
-    setList(next);
+  function reorder(fromId: string, toId: string) {
+    if (fromId === toId) return;
+    setList((prev) => {
+      const fromIdx = prev.findIndex((c) => c.id === fromId);
+      const toIdx = prev.findIndex((c) => c.id === toId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const next = prev.slice();
+      const [moved] = next.splice(fromIdx, 1);
+      if (!moved) return prev;
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
   }
 
   return (
     <Modal title="Thay Đổi Tương Lai — sắp xếp 3 lá trên cùng">
-      <Countdown endsAt={endsAt} now={now} />
+      <Countdown endsAt={endsAt} />
+      <p className="muted center" style={{ margin: 0, fontSize: '0.85rem' }}>
+        Kéo thả lá bài để đổi thứ tự (#1 sẽ là lá trên cùng)
+      </p>
       <div className="alter-list">
         {list.map((c, idx) => (
-          <div key={c.id} className="alter-slot">
+          <div
+            key={c.id}
+            className={`alter-slot${dragId === c.id ? ' alter-slot--dragging' : ''}${dragOverId === c.id && dragId !== c.id ? ' alter-slot--over' : ''}`}
+            draggable
+            onDragStart={(e) => {
+              setDragId(c.id);
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', c.id);
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              if (dragOverId !== c.id) setDragOverId(c.id);
+            }}
+            onDragLeave={() => {
+              if (dragOverId === c.id) setDragOverId(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const from = dragId ?? e.dataTransfer.getData('text/plain');
+              if (from) reorder(from, c.id);
+              setDragId(null);
+              setDragOverId(null);
+            }}
+            onDragEnd={() => {
+              setDragId(null);
+              setDragOverId(null);
+            }}
+          >
             <span className="muted">#{idx + 1}{idx === 0 ? ' (trên cùng)' : ''}</span>
-            <CardView type={c.type} cardId={c.id} size="sm" />
-            <div className="row">
-              <button type="button" className="icon-btn" disabled={idx === 0} onClick={() => move(idx, -1)} aria-label="Đưa lên">
-                <ArrowUp size={16} />
-              </button>
-              <button type="button" className="icon-btn" disabled={idx === list.length - 1} onClick={() => move(idx, 1)} aria-label="Đưa xuống">
-                <ArrowDown size={16} />
-              </button>
-            </div>
+            <CardView type={c.type} cardId={c.id} size="md" />
           </div>
         ))}
       </div>
@@ -773,7 +814,20 @@ function AlterFutureModal({
   );
 }
 
-function Countdown({ endsAt, now }: { endsAt: number | null; now: number }) {
+function TurnTimer({ endsAt }: { endsAt: number | null }) {
+  const now = useNow(500);
+  const s = secondsLeft(endsAt, now);
+  if (s === null) return null;
+  return <span className="timer">{s}s</span>;
+}
+
+function SecondsText({ endsAt }: { endsAt: number | null }) {
+  const now = useNow(500);
+  return <>{secondsLeft(endsAt, now) ?? 0}s</>;
+}
+
+function Countdown({ endsAt }: { endsAt: number | null }) {
+  const now = useNow(500);
   const s = secondsLeft(endsAt, now);
   if (s === null) return null;
   return <p className="muted center">Tự chọn ngẫu nhiên sau {s}s</p>;
