@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BookOpen, Check, Copy, Crown, Link2, LogOut, Play, Share2, UserX, Wifi, WifiOff } from 'lucide-react';
 import type { RoomView } from '@ek/protocol';
 import { Modal } from '../components/ui';
@@ -12,12 +12,23 @@ const PROFILE_LABEL: Record<string, string> = {
 
 export function Lobby({ room }: { room: RoomView }) {
   const { emit, toast, navigate, disconnect } = useGame();
-  const [showGuide, setShowGuide] = useState(false);
+  const [guideModal, setGuideModal] = useState<'original' | 'imploding' | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const originalSelected = room.editions.includes('original');
+  const implodingSelected = room.editions.includes('imploding');
   const me = room.players.find((p) => p.id === room.youId);
   const isHost = room.hostPlayerId === room.youId;
   const joinUrl = `${window.location.origin}/${room.roomCode}`;
   const matchActive = room.status === 'playing';
+  const lobbyRemainingSec =
+    !matchActive && room.lobbyExpiresAt ? Math.max(0, Math.ceil((room.lobbyExpiresAt - now) / 1000)) : null;
+
+  useEffect(() => {
+    if (matchActive || !room.lobbyExpiresAt) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [matchActive, room.lobbyExpiresAt]);
   const notBackYet = room.players.filter((p) => !p.inLobby);
   const notReady = room.players.filter((p) => p.inLobby && !p.isHost && !p.isReady);
   const canStart =
@@ -76,10 +87,42 @@ export function Lobby({ room }: { room: RoomView }) {
           </div>
 
           <p className="edition-card__meta muted">
-            2–5 người: 1 bộ (56 lá) · 6–9 người: 2 bộ (112 lá)
+            Bộ 56 lá
           </p>
 
-          <button type="button" className="btn btn--ghost edition-card__detail" onClick={() => setShowGuide(true)}>
+          <button type="button" className="btn btn--ghost edition-card__detail" onClick={() => setGuideModal('original')}>
+            <BookOpen size={15} /> Chi tiết
+          </button>
+        </div>
+
+        <div className={`edition-card${implodingSelected ? ' edition-card--active' : ''}`}>
+          <label className="edition-card__pick">
+            <input
+              type="checkbox"
+              checked={implodingSelected}
+              disabled={!isHost || matchActive}
+              onChange={(e) => {
+                const next = e.target.checked
+                  ? Array.from(new Set([...room.editions, 'original' as const, 'imploding' as const]))
+                  : room.editions.filter((id) => id !== 'imploding');
+                void act('lobby:setEditions', { editions: next });
+              }}
+            />
+            <span className="edition-card__check" aria-hidden="true">
+              {implodingSelected && <Check size={14} />}
+            </span>
+            <span className="edition-card__title">Imploding Kittens</span>
+          </label>
+
+          <div className="edition-card__art">
+            <img src="/assets/ui/edition-imploding.jpg" alt="Imploding Kittens Expansion" />
+          </div>
+
+          <p className="edition-card__meta muted">
+            +20 lá (6 loại mới)
+          </p>
+
+          <button type="button" className="btn btn--ghost edition-card__detail" onClick={() => setGuideModal('imploding')}>
             <BookOpen size={15} /> Chi tiết
           </button>
         </div>
@@ -106,6 +149,11 @@ export function Lobby({ room }: { room: RoomView }) {
             </button>
           )}
         </div>
+        {lobbyRemainingSec !== null && (
+          <p className="muted" style={{ fontSize: '0.82rem', margin: '0.25rem 0 0' }}>
+            Phòng tự đóng sau {Math.floor(lobbyRemainingSec / 60)}:{String(lobbyRemainingSec % 60).padStart(2, '0')} nếu chưa bắt đầu
+          </p>
+        )}
       </section>
 
       <section className="panel lobby__players">
@@ -212,10 +260,47 @@ export function Lobby({ room }: { room: RoomView }) {
       </section>
       </div>
 
-      {showGuide && (
-        <Modal title="Hướng dẫn — Original Edition" wide onClose={() => setShowGuide(false)}>
-          <div className="guide-sheet">
-            <img src="/assets/ui/guide-original.png" alt="Hướng dẫn luật chơi Exploding Kittens Original Edition" />
+      {guideModal === 'original' && (
+        <Modal title="Hướng dẫn — Original Edition (56 lá)" wide onClose={() => setGuideModal(null)}>
+          <div className="guide-split">
+            <div className="guide-sheet">
+              <img src="/assets/ui/guide-original.png" alt="Hướng dẫn luật chơi Exploding Kittens Original Edition" />
+            </div>
+            <div className="guide-quick">
+              <h4 className="guide-quick__title">Tóm tắt nhanh</h4>
+              <ul className="guide-list">
+                <li><strong>Mèo Nổ — Exploding Kitten (4 lá):</strong> Rút phải sẽ nổ và bị loại ngay, trừ khi có lá Gỡ Bom (Defuse).</li>
+                <li><strong>Gỡ Bom — Defuse (6 lá):</strong> Cứu bạn khỏi Mèo Nổ và cho phép bí mật đặt lại Mèo Nổ vào bất kỳ vị trí nào trong chồng bài rút. Không bị Nope.</li>
+                <li><strong>Nope (5 lá):</strong> Hủy tác dụng bất kỳ lá bài hoặc combo nào của người khác (chặn Nope khác thành Yup). Không chặn được Mèo Nổ/Defuse và không tự Nope bản thân.</li>
+                <li><strong>Tấn Công — Attack (4 lá):</strong> Kết thúc lượt không cần rút bài và ép người kế tiếp đi 2 lượt (cộng dồn nếu đang bị Attack).</li>
+                <li><strong>Bỏ Lượt — Skip (4 lá):</strong> Kết thúc ngay 1 lượt không cần rút bài (đang bị Attack chỉ trừ 1 lượt).</li>
+                <li><strong>Nhờ Vả — Favor (4 lá):</strong> Chọn 1 người chơi bất kỳ, buộc họ tự chọn 1 lá trên tay đưa cho bạn.</li>
+                <li><strong>Xáo Bài — Shuffle (4 lá):</strong> Xáo trộn chồng bài rút (có thể tự bấm xáo thủ công trong 10 giây).</li>
+                <li><strong>Nhìn Tương Lai — See the Future (5 lá):</strong> Bí mật xem 3 lá trên cùng chồng bài rút (không đổi thứ tự).</li>
+                <li><strong>Mèo thường (20 lá) &amp; Combo:</strong> Chỉ áp dụng cho 5 loại Mèo và Favor — <strong>Đôi</strong> để tự bốc úp 1 lá trên tay đối phương; <strong>Bộ 3</strong> để gọi tên lá muốn lấy (không có sẽ lấy ngẫu nhiên); <strong>5 lá khác nhau</strong> để chọn 1 lá từ chồng bài bỏ.</li>
+              </ul>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {guideModal === 'imploding' && (
+        <Modal title="Hướng dẫn — Imploding Kittens (+20 lá)" wide onClose={() => setGuideModal(null)}>
+          <div className="guide-split">
+            <div className="guide-sheet">
+              <img src="/assets/ui/guide-imploding.jpg" alt="Hướng dẫn luật chơi Imploding Kittens" />
+            </div>
+            <div className="guide-quick">
+              <h4 className="guide-quick__title">Tóm tắt nhanh</h4>
+              <ul className="guide-list">
+                <li><strong>Mèo Nổ Đảo Ngược (1 lá):</strong> Rút lúc úp → công khai, không tốn Defuse, nhét lại chồng rút ở trạng thái <strong>lật ngửa</strong>. Khi ngửa trên đỉnh chồng bài mà ai phải rút → nổ ngay, không Defuse hay Nope được.</li>
+                <li><strong>Đảo Chiều — Reverse (4 lá):</strong> Đảo chiều bàn chơi và kết thúc 1 lượt không cần rút bài (đang bị Attack chỉ trừ 1 lượt).</li>
+                <li><strong>Bốc Từ Đáy — Draw From the Bottom (4 lá):</strong> Kết thúc lượt bằng cách rút lá dưới đáy chồng bài.</li>
+                <li><strong>Thay Đổi Tương Lai 3x — Alter the Future (4 lá):</strong> Bí mật xem và sắp xếp lại 3 lá trên cùng chồng bài.</li>
+                <li><strong>Mèo Hoang — Feral Cat (4 lá):</strong> Lá Mèo vạn năng ghép với 5 loại Mèo thường để Đôi/Bộ 3 (không ghép lá chức năng).</li>
+                <li><strong>Tấn Công Chỉ Định 2x — Targeted Attack (3 lá):</strong> Chỉ định 1 người chơi khác đi 2 lượt (cộng dồn nếu đang bị Attack); vòng chơi tiếp tục tính từ người bị chỉ định.</li>
+              </ul>
+            </div>
           </div>
         </Modal>
       )}

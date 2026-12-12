@@ -4,6 +4,7 @@ import type {
   Card,
   CardType,
   DomainEvent,
+  EditionId,
   EngineCtx,
   GameState,
   PlayerState,
@@ -13,6 +14,8 @@ import type {
 export interface SetupInput {
   gameId: string;
   profileId: ProfileId;
+  /** Active editions/expansions (defaults to ['original']). */
+  editions?: EditionId[];
   /** Seat order defines turn order (clockwise, increasing seat). */
   players: Array<{ id: string; nickname: string; seat: number }>;
   /** Optional host-selected first player (§3.7); defaults to uniform random. */
@@ -41,7 +44,15 @@ const NON_KITTEN_TYPES: readonly CardType[] = [
   'cat_beard_cat',
 ];
 
-function makeDeck(ctx: EngineCtx, profileId: ProfileId): Card[] {
+const IMPLODING_NON_BOMB_TYPES: readonly CardType[] = [
+  'reverse',
+  'draw_from_bottom',
+  'alter_the_future',
+  'feral_cat',
+  'targeted_attack',
+];
+
+function makeDeck(ctx: EngineCtx, profileId: ProfileId, hasImploding: boolean): Card[] {
   const profile = getProfile(profileId);
   const cards: Card[] = [];
   for (let d = 0; d < profile.decks; d += 1) {
@@ -50,31 +61,43 @@ function makeDeck(ctx: EngineCtx, profileId: ProfileId): Card[] {
       for (let i = 0; i < count; i += 1) cards.push({ id: ctx.newId(), type });
     }
   }
+  if (hasImploding) {
+    for (const type of IMPLODING_NON_BOMB_TYPES) {
+      const count = cardDef(type).count;
+      for (let i = 0; i < count; i += 1) cards.push({ id: ctx.newId(), type });
+    }
+    cards.push({ id: ctx.newId(), type: 'imploding_kitten', faceUp: false });
+  }
   const kittenCount = profile.decks * 4 + profile.extraKittens;
   for (let i = 0; i < kittenCount; i += 1) cards.push({ id: ctx.newId(), type: 'exploding_kitten' });
   return ctx.rng.shuffle(cards);
 }
 
 /**
- * Setup per docs/game-rules-spec.md §3:
- * 1. Pull all EK + Defuse out. 2. Shuffle the rest. 3. Deal 4 + 1 Defuse each.
- * 4. EK back = n - 1. 5. Spare Defuses back (n=2 single deck: max 2). 6. Shuffle. 7. Random first player.
+ * Setup:
+ * 1. Pull all EK, Imploding Kitten, and Defuse out. 2. Shuffle the rest. 3. Deal 7 + 1 Defuse each.
+ * 4. Bombs back = n - 1 (with Imploding: 1 Imploding Kitten + (n - 2) EKs).
+ * 5. Spare Defuses back (capped per profile). 6. Shuffle. 7. First player.
  */
 export function setupGame(input: SetupInput, ctx: EngineCtx): SetupResult {
   const profile = getProfile(input.profileId);
+  const editions: EditionId[] = input.editions?.length ? Array.from(new Set(input.editions)) : ['original'];
+  const hasImploding = editions.includes('imploding');
   const n = input.players.length;
-  if (n < profile.minPlayers || n > profile.maxPlayers) {
-    throw new Error(
-      `Profile ${profile.id} supports ${profile.minPlayers}-${profile.maxPlayers} players, got ${n}`,
-    );
+  const minP = hasImploding ? (profile.decks === 1 ? 2 : 7) : profile.minPlayers;
+  const maxP = hasImploding ? (profile.decks === 1 ? 6 : 10) : profile.maxPlayers;
+  if (n < minP || n > maxP) {
+    throw new Error(`Profile ${profile.id} (editions=${editions.join(',')}) supports ${minP}-${maxP} players, got ${n}`);
   }
 
-  const full = makeDeck(ctx, input.profileId);
+  const full = makeDeck(ctx, input.profileId, hasImploding);
   const kittens: Card[] = [];
+  const imploding: Card[] = [];
   const defuses: Card[] = [];
   const others: Card[] = [];
   for (const card of full) {
     if (card.type === 'exploding_kitten') kittens.push(card);
+    else if (card.type === 'imploding_kitten') imploding.push(card);
     else if (card.type === 'defuse') defuses.push(card);
     else others.push(card);
   }
@@ -103,12 +126,12 @@ export function setupGame(input: SetupInput, ctx: EngineCtx): SetupResult {
     player.hand.push(defuse);
   }
 
-  // Step 4: exactly n - 1 kittens go back; the spares are removed from the match.
-  const kittensBack = n - 1;
+  // Step 4: total bombs = n - 1. When Imploding is enabled: 1 Imploding Kitten + (n - 2) Exploding Kittens.
+  const implodingBack = hasImploding ? Math.min(1, imploding.length) : 0;
+  const kittensBack = Math.max(0, n - 1 - implodingBack);
   const deadKittens = kittens.slice(kittensBack);
 
   // Step 5: shuffle up to spareDefuseCap spare Defuses back into the draw pile (set the rest aside).
-  // 1-deck (cap 2): 2-4p => 2 spare Defuses, 5p => 1 spare Defuse.
   let spareDefuses = defuses.length;
   if (profile.spareDefuseCap !== null) {
     spareDefuses = Math.min(spareDefuses, profile.spareDefuseCap);
@@ -116,6 +139,7 @@ export function setupGame(input: SetupInput, ctx: EngineCtx): SetupResult {
 
   const deck: Card[] = ctx.rng.shuffle([
     ...shuffledOthers,
+    ...imploding.slice(0, implodingBack),
     ...kittens.slice(0, kittensBack),
     ...defuses.slice(0, spareDefuses),
   ]);
@@ -128,6 +152,8 @@ export function setupGame(input: SetupInput, ctx: EngineCtx): SetupResult {
   const state: GameState = {
     gameId: input.gameId,
     profileId: input.profileId,
+    activeEditions: editions,
+    direction: 1,
     version: 0,
     phase: 'AwaitingAction',
     players,
@@ -177,13 +203,14 @@ export function removeCard(hand: Card[], cardId: string): Card | undefined {
   return card;
 }
 
-/** Next alive player after `fromId`, walking seats clockwise. */
+/** Next alive player after `fromId`, walking seats according to `state.direction` (1 = CW, -1 = CCW). */
 export function nextAlive(state: GameState, fromId: string): PlayerState | undefined {
   const ordered = state.players.slice().sort((a, b) => a.seat - b.seat);
   const idx = ordered.findIndex((p) => p.id === fromId);
   if (idx === -1) return undefined;
+  const dir = state.direction ?? 1;
   for (let step = 1; step <= ordered.length; step += 1) {
-    const candidate = ordered[(idx + step) % ordered.length]!;
+    const candidate = ordered[(idx + step * dir + ordered.length * step) % ordered.length]!;
     if (candidate.alive) return candidate;
   }
   return undefined;

@@ -1,4 +1,4 @@
-import type { ProfileId } from './types.js';
+import type { EditionId, ProfileId } from './types.js';
 
 /**
  * Rule profiles:
@@ -63,11 +63,26 @@ export function getProfile(id: ProfileId): RuleProfile {
   return profile;
 }
 
-/** Picks the profile that matches a player count (2–5: 1 deck, 6–9: 2 decks), or null if unsupported. */
-export function profileForPlayerCount(count: number): ProfileId | null {
+/** Picks the profile for a player count + active editions (Imploding raises caps to 6 / 10). */
+export function profileForPlayers(count: number, editions: readonly EditionId[] = ['original']): ProfileId | null {
+  const hasImploding = editions.includes('imploding');
+  if (hasImploding) {
+    if (count >= 2 && count <= 6) return 'original-1deck';
+    if (count >= 7 && count <= 10) return 'original-2deck';
+    return null;
+  }
   for (const id of PROFILE_IDS) {
     const p = RULE_PROFILES[id];
     if (count >= p.minPlayers && count <= p.maxPlayers) return id;
   }
   return null;
+}
+
+/** Picks the profile that matches a player count for Original Edition (2–5: 1 deck, 6–9: 2 decks). */
+export function profileForPlayerCount(count: number): ProfileId | null {
+  return profileForPlayers(count, ['original']);
+}
+
+export function maxPlayersForEditions(editions: readonly EditionId[]): number {
+  return editions.includes('imploding') ? 10 : 9;
 }

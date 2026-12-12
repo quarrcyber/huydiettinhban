@@ -13,7 +13,9 @@ export interface EffectContext {
   events: DomainEvent[];
   emit: EffectEmit;
   advanceTurn: (nextTurns?: number, isAttack?: boolean) => void;
+  advanceTurnTo: (targetId: string, nextTurns: number, isAttack: boolean) => void;
   consumeTurn: (player: PlayerState) => void;
+  drawFromBottom: (player: PlayerState) => void;
 }
 
 /**
@@ -56,9 +58,11 @@ registerEffectHandler('skip', (_effect, { actor, emit, consumeTurn }) => {
 });
 
 registerEffectHandler('shuffle', (_effect, { state, actor, ctx, emit }) => {
-  state.deck = ctx.rng.shuffle(state.deck);
-  emit('effect:shuffle', { actorId: actor.id, deckCount: state.deck.length });
-  return 'continue';
+  state.phase = 'AwaitingInput';
+  state.awaiting = { kind: 'shuffle_deck', playerId: actor.id };
+  state.inputEndsAt = ctx.now + (ctx.options.shuffleTimeoutMs ?? 10_000);
+  emit('effect:shuffle_prompt', { actorId: actor.id });
+  return 'handled';
 });
 
 registerEffectHandler('see_the_future', (_effect, { state, actor, emit }) => {
@@ -132,5 +136,49 @@ registerEffectHandler('five', (_effect, { state, actor, pending, ctx, emit }) =>
   state.awaiting = { kind: 'five_choice', playerId: actor.id, playedCardIds };
   state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
   emit('effect:five', { actorId: actor.id, discardCount: eligibleDiscard.length });
+  return 'handled';
+});
+
+// ---------------------------------------------------------------------------
+// Imploding Kittens Expansion behaviors (only reachable when 'imploding' is active)
+// ---------------------------------------------------------------------------
+
+registerEffectHandler('reverse', (_effect, { state, actor, emit, consumeTurn }) => {
+  state.direction = state.direction === 1 ? -1 : 1;
+  emit('effect:reverse', { actorId: actor.id, direction: state.direction });
+  consumeTurn(actor);
+  return 'handled';
+});
+
+registerEffectHandler('draw_from_bottom', (_effect, { actor, emit, drawFromBottom }) => {
+  emit('effect:draw_from_bottom', { actorId: actor.id });
+  drawFromBottom(actor);
+  return 'handled';
+});
+
+registerEffectHandler('alter_the_future', (_effect, { state, actor, ctx, emit }) => {
+  const count = Math.min(3, state.deck.length);
+  if (count === 0) {
+    emit('effect:fizzled', { actorId: actor.id, kind: 'alter_the_future' });
+    return 'continue';
+  }
+  state.phase = 'AwaitingInput';
+  state.awaiting = { kind: 'alter_future', playerId: actor.id, count };
+  state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
+  emit('effect:alter_future_prompt', { actorId: actor.id, count });
+  return 'handled';
+});
+
+registerEffectHandler('targeted_attack', (effect, { state, actor, emit, advanceTurnTo }) => {
+  const target = playerById(state, effect.targetId);
+  if (!target || !target.alive) {
+    emit('effect:fizzled', { actorId: actor.id, kind: 'targeted_attack' });
+    return 'continue';
+  }
+  const nextTurns = actor.underAttack ? actor.turnsRemaining + 2 : 2;
+  actor.turnsRemaining = 0;
+  actor.underAttack = false;
+  emit('effect:targeted_attack', { actorId: actor.id, targetId: target.id, nextTurns });
+  advanceTurnTo(target.id, nextTurns, true);
   return 'handled';
 });

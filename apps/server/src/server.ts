@@ -6,6 +6,7 @@ import fastifyStatic from '@fastify/static';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import { createPersistence } from './db/persistence.js';
 import {
+  AlterFuturePayloadSchema,
   ChooseDiscardPayloadSchema,
   CreateRoomBodySchema,
   DrawPayloadSchema,
@@ -22,6 +23,7 @@ import {
   ReorderHandPayloadSchema,
   RespondFavorPayloadSchema,
   RoomCodeSchema,
+  ShuffleDeckPayloadSchema,
   type AckResponse,
 } from '@ek/protocol';
 import { RoomManager } from './roomManager.js';
@@ -349,6 +351,31 @@ export async function createServer(opts?: { publicOrigin?: string; corsOrigin?: 
           type: 'PICK_CARD',
           playerId,
           index: p.data.index,
+        });
+      }),
+    );
+
+    socket.on(
+      'game:shuffleDeck',
+      wrapHandler((raw) => {
+        const p = ShuffleDeckPayloadSchema.safeParse(raw);
+        if (!p.success) return { ok: false, code: 'INVALID_PAYLOAD', message: 'Payload không hợp lệ.' };
+        return room.handleGameCommand(playerId, p.data.commandId, p.data.expectedVersion, {
+          type: 'SHUFFLE_DECK',
+          playerId,
+        });
+      }),
+    );
+
+    socket.on(
+      'game:alterFuture',
+      wrapHandler((raw) => {
+        const p = AlterFuturePayloadSchema.safeParse(raw);
+        if (!p.success) return { ok: false, code: 'INVALID_PAYLOAD', message: 'Payload không hợp lệ.' };
+        return room.handleGameCommand(playerId, p.data.commandId, p.data.expectedVersion, {
+          type: 'ALTER_FUTURE',
+          playerId,
+          order: p.data.order,
         });
       }),
     );

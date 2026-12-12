@@ -445,6 +445,61 @@ describe('card effects, combos, Nope chain, Defuse, and PLAYER_LEFT', () => {
     expect(r3.events.some((e) => e.type === 'player:eliminated' && e.payload.reason === 'afk')).toBe(true);
   });
 
+  it('prompts manual Shuffle with 10s timeout and auto-shuffles if not clicked', () => {
+    const ctx = makeCtx(36, 1000);
+    const { state: base } = setupGame(
+      { gameId: 'g-shuf', profileId: 'original-1deck', players: makePlayers(2), firstPlayerId: 'p1' },
+      ctx,
+    );
+    base.players[0]!.hand.push({ id: 'sh-1', type: 'shuffle' }, { id: 'sh-2', type: 'shuffle' });
+
+    // 1. Manual shuffle click
+    const p1 = applyCommand(base, { type: 'PLAY_CARDS', playerId: 'p1', cardIds: ['sh-1'] }, ctx);
+    expect(p1.ok).toBe(true);
+    if (!p1.ok) return;
+    const afterNope = applyCommand(
+      p1.state,
+      { type: 'TICK', now: p1.state.reaction!.endsAt + 1 },
+      { ...ctx, now: p1.state.reaction!.endsAt + 1 },
+    );
+    expect(afterNope.ok).toBe(true);
+    if (!afterNope.ok) return;
+    expect(afterNope.state.phase).toBe('AwaitingInput');
+    expect(afterNope.state.awaiting?.kind).toBe('shuffle_deck');
+    expect(afterNope.state.inputEndsAt).toBe(p1.state.reaction!.endsAt + 1 + 10_000);
+
+    const manual = applyCommand(
+      afterNope.state,
+      { type: 'SHUFFLE_DECK', playerId: 'p1' },
+      { ...ctx, now: p1.state.reaction!.endsAt + 2000 },
+    );
+    expect(manual.ok).toBe(true);
+    if (!manual.ok) return;
+    expect(manual.state.phase).toBe('AwaitingAction');
+    expect(manual.events.some((e) => e.type === 'effect:shuffle' && e.payload.auto === false)).toBe(true);
+
+    // 2. Timeout after 10s -> auto-shuffles
+    const p2 = applyCommand(manual.state, { type: 'PLAY_CARDS', playerId: 'p1', cardIds: ['sh-2'] }, ctx);
+    expect(p2.ok).toBe(true);
+    if (!p2.ok) return;
+    const afterNope2 = applyCommand(
+      p2.state,
+      { type: 'TICK', now: p2.state.reaction!.endsAt + 1 },
+      { ...ctx, now: p2.state.reaction!.endsAt + 1 },
+    );
+    expect(afterNope2.ok).toBe(true);
+    if (!afterNope2.ok) return;
+    const autoTick = applyCommand(
+      afterNope2.state,
+      { type: 'TICK', now: afterNope2.state.inputEndsAt! + 1 },
+      { ...ctx, now: afterNope2.state.inputEndsAt! + 1 },
+    );
+    expect(autoTick.ok).toBe(true);
+    if (!autoTick.ok) return;
+    expect(autoTick.state.phase).toBe('AwaitingAction');
+    expect(autoTick.events.some((e) => e.type === 'effect:shuffle' && e.payload.auto === true)).toBe(true);
+  });
+
   it('removes 1 EK from deck when a player leaves mid-match (A3)', () => {
     const ctx = makeCtx(22);
     const { state } = setupGame(

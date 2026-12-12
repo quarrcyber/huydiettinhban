@@ -61,6 +61,39 @@ const CARD_IMAGES: Record<CardType, readonly string[]> = {
   cat_hairy_potato_cat: ['/assets/cards/cats/cat-card-hairy-potato-cat-01.png'],
   cat_rainbow_ralphing_cat: ['/assets/cards/cats/cat-card-rainbow-ralphing-cat-01.png'],
   cat_beard_cat: ['/assets/cards/cats/cat-card-beard-cat-01.png'],
+  // Imploding Kittens expansion (20 unique artworks, shared Original card back)
+  imploding_kitten: [
+    '/assets/expansions/imploding/imploding-kitten/imploding-kitten-01.png',
+  ],
+  reverse: [
+    '/assets/expansions/imploding/reverse/reverse-01.png',
+    '/assets/expansions/imploding/reverse/reverse-02.png',
+    '/assets/expansions/imploding/reverse/reverse-03.png',
+    '/assets/expansions/imploding/reverse/reverse-04.png',
+  ],
+  draw_from_bottom: [
+    '/assets/expansions/imploding/draw-from-bottom/draw-from-bottom-01.png',
+    '/assets/expansions/imploding/draw-from-bottom/draw-from-bottom-02.png',
+    '/assets/expansions/imploding/draw-from-bottom/draw-from-bottom-03.png',
+    '/assets/expansions/imploding/draw-from-bottom/draw-from-bottom-04.png',
+  ],
+  alter_the_future: [
+    '/assets/expansions/imploding/alter-the-future/alter-the-future-01.png',
+    '/assets/expansions/imploding/alter-the-future/alter-the-future-02.png',
+    '/assets/expansions/imploding/alter-the-future/alter-the-future-03.png',
+    '/assets/expansions/imploding/alter-the-future/alter-the-future-04.png',
+  ],
+  feral_cat: [
+    '/assets/expansions/imploding/feral-cat/feral-cat-01.png',
+    '/assets/expansions/imploding/feral-cat/feral-cat-02.png',
+    '/assets/expansions/imploding/feral-cat/feral-cat-03.png',
+    '/assets/expansions/imploding/feral-cat/feral-cat-04.png',
+  ],
+  targeted_attack: [
+    '/assets/expansions/imploding/targeted-attack/targeted-attack-01.png',
+    '/assets/expansions/imploding/targeted-attack/targeted-attack-02.png',
+    '/assets/expansions/imploding/targeted-attack/targeted-attack-03.png',
+  ],
 };
 
 function hashString(str: string): number {
@@ -72,9 +105,10 @@ function hashString(str: string): number {
   return h >>> 0;
 }
 
-/** Deterministically selects an artwork variant for a card instance so duplicates show varied art. */
-export function cardImage(type: CardType, cardId?: string): string {
+/** Deterministically selects an artwork variant for a card instance, or null if using styled fallback. */
+export function cardImage(type: CardType, cardId?: string): string | null {
   const list = CARD_IMAGES[type];
+  if (!list || list.length === 0) return null;
   if (!cardId || list.length === 1) return list[0]!;
   return list[hashString(cardId) % list.length]!;
 }

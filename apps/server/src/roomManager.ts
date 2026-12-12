@@ -69,7 +69,7 @@ export class RoomManager {
       roomCode: room.code,
       status: room.status,
       playerCount: room.players.length,
-      maxPlayers: room.maxPlayers,
+      maxPlayers: room.effectiveMaxPlayers(),
     };
   }
 

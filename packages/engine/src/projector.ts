@@ -11,9 +11,13 @@ import type { DomainEvent, GameState, PlayerView } from './types.js';
 export function projectState(state: GameState, playerId: string): PlayerView {
   const me = state.players.find((p) => p.id === playerId);
 
+  const top = state.deck[0];
+
   return {
     version: state.version,
     profileId: state.profileId,
+    activeEditions: state.activeEditions.slice(),
+    direction: state.direction,
     phase: state.phase,
     youId: playerId,
     yourHand: me ? me.hand.map((c) => ({ id: c.id, type: c.type })) : [],
@@ -28,6 +32,7 @@ export function projectState(state: GameState, playerId: string): PlayerView {
     })),
     currentPlayerId: state.currentPlayerId,
     deckCount: state.deck.length,
+    topDeckCard: top?.faceUp ? { id: top.id, type: top.type, faceUp: true } : null,
     discard: state.discard.map((c) => ({ id: c.id, type: c.type })),
     deadKittens: state.deadKittens.map((c) => ({ id: c.id, type: c.type })),
     pending: state.pending
@@ -66,6 +71,13 @@ export function projectState(state: GameState, playerId: string): PlayerView {
                 discardChoiceIds: state.discard
                   .filter((c) => !(state.awaiting as { playedCardIds: string[] }).playedCardIds.includes(c.id))
                   .map((c) => c.id),
+              }
+            : {}),
+          ...(state.awaiting.kind === 'alter_future' && state.awaiting.playerId === playerId
+            ? {
+                futureCards: state.deck
+                  .slice(0, state.awaiting.count)
+                  .map((c) => ({ id: c.id, type: c.type, ...(c.faceUp ? { faceUp: true } : {}) })),
               }
             : {}),
         }

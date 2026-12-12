@@ -1,6 +1,8 @@
 // Domain types for the Exploding Kittens engine.
 // Engine is pure: no I/O, no timers, no randomness of its own (Rng is injected).
 
+export type EditionId = 'original' | 'imploding';
+
 export type CardType =
   | 'exploding_kitten'
   | 'defuse'
@@ -14,12 +16,21 @@ export type CardType =
   | 'cat_cattermelon'
   | 'cat_hairy_potato_cat'
   | 'cat_rainbow_ralphing_cat'
-  | 'cat_beard_cat';
+  | 'cat_beard_cat'
+  // Imploding Kittens expansion (only active when 'imploding' is enabled)
+  | 'imploding_kitten'
+  | 'reverse'
+  | 'draw_from_bottom'
+  | 'alter_the_future'
+  | 'feral_cat'
+  | 'targeted_attack';
 
 export interface Card {
   /** Random per-match instance id (never sequential: a sequence would leak deck position). */
   id: string;
   type: CardType;
+  /** True for a face-up Imploding Kitten re-inserted into the draw pile. */
+  faceUp?: boolean;
 }
 
 export type ProfileId = 'original-1deck' | 'original-2deck';
@@ -53,7 +64,12 @@ export type Effect =
   | { kind: 'favor'; targetId: string }
   | { kind: 'pair'; targetId: string }
   | { kind: 'triple'; targetId: string; namedType: CardType }
-  | { kind: 'five' };
+  | { kind: 'five' }
+  // Imploding Kittens expansion effects
+  | { kind: 'reverse' }
+  | { kind: 'draw_from_bottom' }
+  | { kind: 'alter_the_future' }
+  | { kind: 'targeted_attack'; targetId: string };
 
 export interface PendingAction {
   id: string;
@@ -75,9 +91,12 @@ export interface ReactionWindow {
 /** A blocker where the engine needs one specific player to answer. */
 export type AwaitingInput =
   | { kind: 'defuse_place'; playerId: string; kitten: Card }
+  | { kind: 'imploding_place'; playerId: string; kitten: Card }
   | { kind: 'favor_give'; playerId: string; requesterId: string }
   | { kind: 'pair_pick'; playerId: string; targetId: string }
   | { kind: 'triple_give'; playerId: string; requesterId: string; namedType: CardType }
+  | { kind: 'shuffle_deck'; playerId: string }
+  | { kind: 'alter_future'; playerId: string; count: number }
   | { kind: 'five_choice'; playerId: string; playedCardIds: string[] };
 
 export interface DomainEvent {
@@ -101,6 +120,10 @@ export interface HistoryEntry {
 export interface GameState {
   gameId: string;
   profileId: ProfileId;
+  /** Active editions/expansions for this match (rules of an expansion only run when present here). */
+  activeEditions: EditionId[];
+  /** Turn order direction: 1 = clockwise (increasing seat), -1 = counter-clockwise (Reverse). */
+  direction: 1 | -1;
   /** Monotonic per-room command version, used for optimistic sync (§4.1). */
   version: number;
   phase: Phase;
@@ -130,6 +153,8 @@ export type Command =
   | { type: 'PLACE_KITTEN'; playerId: string; index: number }
   | { type: 'GIVE_CARD'; playerId: string; cardId: string }
   | { type: 'PICK_CARD'; playerId: string; index: number }
+  | { type: 'SHUFFLE_DECK'; playerId: string }
+  | { type: 'ALTER_FUTURE'; playerId: string; order: string[] }
   | { type: 'CHOOSE_DISCARD'; playerId: string; cardId: string }
   | { type: 'PLAYER_LEFT'; playerId: string }
   /** Timer-driven transitions; the server schedules them, the engine stays pure. */
@@ -139,6 +164,8 @@ export interface EngineOptions {
   nopeWindowMs: number;
   responseTimeoutMs: number;
   turnTimeoutMs: number;
+  /** Manual Shuffle button timeout (default 10_000 ms; auto-shuffles on expiry). */
+  shuffleTimeoutMs?: number;
 }
 
 export interface Rng {
@@ -157,6 +184,8 @@ export interface EngineCtx {
 export interface PlayerView {
   version: number;
   profileId: ProfileId;
+  activeEditions: EditionId[];
+  direction: 1 | -1;
   phase: Phase;
   youId: string;
   yourHand: Card[];
@@ -171,6 +200,8 @@ export interface PlayerView {
   }>;
   currentPlayerId: string;
   deckCount: number;
+  /** Publicly visible top card ONLY when face-up (e.g. a re-inserted Imploding Kitten on top). */
+  topDeckCard: Card | null;
   discard: Card[];
   deadKittens: Card[];
   pending: {
@@ -194,6 +225,8 @@ export interface PlayerView {
     namedType?: CardType;
     /** Only for the chooser of a five-card combo: discard cards they may take. */
     discardChoiceIds?: string[];
+    /** Only for the actor of Alter the Future: top 1..3 cards to reorder. */
+    futureCards?: Card[];
   } | null;
   turnEndsAt: number | null;
   inputEndsAt: number | null;

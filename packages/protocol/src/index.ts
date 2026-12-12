@@ -36,6 +36,12 @@ export const CardTypeSchema = z.enum([
   'cat_hairy_potato_cat',
   'cat_rainbow_ralphing_cat',
   'cat_beard_cat',
+  'imploding_kitten',
+  'reverse',
+  'draw_from_bottom',
+  'alter_the_future',
+  'feral_cat',
+  'targeted_attack',
 ] satisfies readonly [CardType, ...CardType[]]);
 
 // ---------------------------------------------------------------------------
@@ -44,7 +50,7 @@ export const CardTypeSchema = z.enum([
 
 export const CreateRoomBodySchema = z.object({
   nickname: NicknameSchema,
-  maxPlayers: z.number().int().min(2).max(9).optional().default(9),
+  maxPlayers: z.number().int().min(2).max(10).optional().default(9),
 });
 export type CreateRoomBody = z.infer<typeof CreateRoomBodySchema>;
 
@@ -56,7 +62,7 @@ export type JoinRoomBody = z.infer<typeof JoinRoomBodySchema>;
 export type RoomStatus = 'lobby' | 'playing' | 'finished';
 
 /** Active card editions/expansions selectable in lobby (extendable for future expansions). */
-export const EditionIdSchema = z.enum(['original']);
+export const EditionIdSchema = z.enum(['original', 'imploding']);
 export type EditionId = z.infer<typeof EditionIdSchema>;
 
 export interface LobbyPlayerView {
@@ -83,6 +89,8 @@ export interface RoomView {
   youId: string;
   /** True when the viewer is currently on the lobby screen rather than the active/finished board. */
   youInLobby: boolean;
+  /** Epoch ms when an unstarted lobby will automatically close due to inactivity (null while playing). */
+  lobbyExpiresAt?: number | null;
   game: PlayerView | null;
 }
 
@@ -158,6 +166,12 @@ export const RespondFavorPayloadSchema = CommandEnvelopeBase.extend({
 
 export const PickCardPayloadSchema = CommandEnvelopeBase.extend({
   index: z.number().int().nonnegative(),
+});
+
+export const ShuffleDeckPayloadSchema = CommandEnvelopeBase;
+
+export const AlterFuturePayloadSchema = CommandEnvelopeBase.extend({
+  order: z.array(z.string().min(1)).min(1).max(3),
 });
 
 export const ChooseDiscardPayloadSchema = CommandEnvelopeBase.extend({

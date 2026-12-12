@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ArrowLeft, Eye, History, Hourglass, Layers, LogOut, Shuffle, Skull, WifiOff } from 'lucide-react';
-import { ALL_CARD_TYPES, cardDef, isComboEligible, type Card, type CardType, type PlayerView } from '@ek/engine';
+import { ArrowDown, ArrowLeft, ArrowUp, Eye, History, Hourglass, Layers, LogOut, Shuffle, Skull, WifiOff } from 'lucide-react';
+import { activeCardTypes, cardDef, isCat, isComboEligible, isFeralCat, type Card, type CardType, type PlayerView } from '@ek/engine';
 import type { RoomView } from '@ek/protocol';
 import { CardView } from '../components/CardView';
 import { Modal } from '../components/ui';
@@ -11,23 +11,33 @@ import { secondsLeft, useNow } from '../lib/time';
 import { useGame } from '../store';
 
 type Play =
-  | { kind: 'single'; needsTarget: boolean }
+  | { kind: 'single'; needsTarget: boolean; allowEmptyHandTarget?: boolean }
   | { kind: 'pair' }
   | { kind: 'triple' }
   | { kind: 'five' };
+
+function isMatchingCombo(cards: Card[]): boolean {
+  if (!cards.every((c) => isComboEligible(c.type))) return false;
+  const nonFeral = cards.filter((c) => !isFeralCat(c.type));
+  if (nonFeral.length === 0) return true;
+  if (nonFeral.length < cards.length && !nonFeral.every((c) => isCat(c.type))) return false;
+  return new Set(nonFeral.map((c) => c.type)).size === 1;
+}
 
 /** Mirrors the engine's buildEffect so the UI only offers legal plays; the server still decides. */
 function classify(cards: Card[]): Play | null {
   const n = cards.length;
   if (n === 0) return null;
   const types = new Set(cards.map((c) => c.type));
-  if (types.has('exploding_kitten')) return null;
+  if (types.has('exploding_kitten') || types.has('imploding_kitten')) return null;
   if (n === 1) {
     const t = cards[0]!.type;
-    return cardDef(t).playableAlone ? { kind: 'single', needsTarget: t === 'favor' } : null;
+    return cardDef(t).playableAlone
+      ? { kind: 'single', needsTarget: t === 'favor' || t === 'targeted_attack', allowEmptyHandTarget: t === 'targeted_attack' }
+      : null;
   }
-  if (n === 2 && types.size === 1 && cards.every((c) => isComboEligible(c.type))) return { kind: 'pair' };
-  if (n === 3 && types.size === 1 && cards.every((c) => isComboEligible(c.type))) return { kind: 'triple' };
+  if (n === 2 && isMatchingCombo(cards)) return { kind: 'pair' };
+  if (n === 3 && isMatchingCombo(cards)) return { kind: 'triple' };
   if (n === 5 && types.size === 5 && cards.every((c) => isComboEligible(c.type))) return { kind: 'five' };
   return null;
 }
@@ -36,7 +46,7 @@ const PLAY_LABEL: Record<Play['kind'], string> = { single: 'Đánh', pair: 'Đá
 
 export function GameBoard({ room }: { room: RoomView }) {
   const game = room.game!;
-  const { command, emit, navigate, disconnect, future, dismissFuture, passedFor, markPassed, targetShuffleSeq } = useGame();
+  const { command, emit, navigate, disconnect, future, dismissFuture, passedFor, markPassed, targetShuffleSeq, deckShuffleSeq } = useGame();
   const now = useNow();
   const [selected, setSelected] = useState<string[]>([]);
   const [handOrder, setHandOrder] = useState<string[]>([]);
@@ -111,7 +121,8 @@ export function GameBoard({ room }: { room: RoomView }) {
   const selCards = selected.map((id) => hand.find((c) => c.id === id)).filter((c): c is Card => !!c);
   const play = myTurn ? classify(selCards) : null;
   const needsTarget = play && (play.kind === 'pair' || play.kind === 'triple' || (play.kind === 'single' && play.needsTarget));
-  const targets = game.players.filter((p) => p.id !== game.youId && p.alive && p.handCount > 0);
+  const allowEmptyTarget = play?.kind === 'single' && play.allowEmptyHandTarget;
+  const targets = game.players.filter((p) => p.id !== game.youId && p.alive && (allowEmptyTarget || p.handCount > 0));
 
   function toggle(id: string) {
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
@@ -172,12 +183,13 @@ export function GameBoard({ room }: { room: RoomView }) {
     const ordered = game.players.slice().sort((a, b) => a.seat - b.seat);
     const idx = ordered.findIndex((p) => p.id === game.currentPlayerId);
     if (idx === -1) return null;
+    const dir = game.direction ?? 1;
     for (let step = 1; step <= ordered.length; step += 1) {
-      const candidate = ordered[(idx + step) % ordered.length]!;
+      const candidate = ordered[(idx + step * dir + ordered.length * step) % ordered.length]!;
       if (candidate.alive && candidate.id !== game.currentPlayerId) return candidate;
     }
     return null;
-  }, [game.players, game.currentPlayerId]);
+  }, [game.players, game.currentPlayerId, game.direction]);
   const lastSelected = selCards[selCards.length - 1];
 
   return (
@@ -187,6 +199,11 @@ export function GameBoard({ room }: { room: RoomView }) {
           <span className="code-chip">{room.roomCode}</span>
           {current && nextPlayer && (
             <span className="turn-order" aria-label="Thứ tự lượt chơi">
+              {game.activeEditions.includes('imploding') && (
+                <span className="muted" title={game.direction === 1 ? 'Chiều kim đồng hồ' : 'Ngược chiều kim đồng hồ'}>
+                  {game.direction === 1 ? '↻' : '↺'}
+                </span>
+              )}
               <strong>{current.id === game.youId ? `${current.nickname} (bạn)` : current.nickname}</strong>
               <span className="muted">→ Tiếp theo:</span>
               <strong className="turn-order__next">
@@ -240,19 +257,37 @@ export function GameBoard({ room }: { room: RoomView }) {
         </div>
 
         <div className="table__piles">
-          <button
-            type="button"
-            className={`pile pile--deck${myTurn ? ' pile--active' : ''}`}
-            disabled={!myTurn}
-            onClick={() => command('game:draw')}
-            aria-label={`Bốc bài, còn ${game.deckCount} lá`}
-          >
-            <CardView faceDown size="lg" />
-            <span className="pile__count">
-              <Layers size={14} /> {game.deckCount}
-            </span>
-            {myTurn && <span className="pile__hint">Bốc bài</span>}
-          </button>
+          <div className="deck-column">
+            <button
+              type="button"
+              className={`pile pile--deck${myTurn ? ' pile--active' : ''}${game.topDeckCard ? ' pile--danger' : ''}`}
+              disabled={!myTurn}
+              onClick={() => command('game:draw')}
+              aria-label={`Bốc bài, còn ${game.deckCount} lá`}
+            >
+              <div key={deckShuffleSeq} className={deckShuffleSeq > 0 ? 'deck-spin' : undefined}>
+                {game.topDeckCard ? (
+                  <CardView type={game.topDeckCard.type} cardId={game.topDeckCard.id} size="lg" />
+                ) : (
+                  <CardView faceDown size="lg" />
+                )}
+              </div>
+              <span className="pile__count">
+                <Layers size={14} /> {game.deckCount}
+              </span>
+              {myTurn && <span className="pile__hint">{game.topDeckCard ? 'Nguy hiểm!' : 'Bốc bài'}</span>}
+            </button>
+
+            {game.awaiting?.isMine && game.awaiting.kind === 'shuffle_deck' && (
+              <button
+                type="button"
+                className="btn btn--accent deck-shuffle-btn"
+                onClick={() => command('game:shuffleDeck')}
+              >
+                <Shuffle size={16} /> Xáo bài ({secondsLeft(game.inputEndsAt, now) ?? 0}s)
+              </button>
+            )}
+          </div>
 
           <button type="button" className="pile pile--discard" onClick={() => setShowDiscard(true)} aria-label="Xem chồng bỏ">
             {lastDiscardCards.length > 0 ? (
@@ -387,15 +422,32 @@ export function GameBoard({ room }: { room: RoomView }) {
       {step === 'name' && targetId && (
         <Modal title={`Gọi tên lá muốn lấy của ${nameOf(targetId)}`} onClose={() => setStep('none')}>
           <div className="card-grid">
-            {ALL_CARD_TYPES.filter((t) => t !== 'exploding_kitten').map((t) => (
-              <CardView key={t} type={t} size="sm" onClick={() => send(targetId, t)} />
-            ))}
+            {activeCardTypes(game.activeEditions)
+              .filter((t) => t !== 'exploding_kitten' && t !== 'imploding_kitten')
+              .map((t) => (
+                <CardView key={t} type={t} size="sm" onClick={() => send(targetId, t)} />
+              ))}
           </div>
         </Modal>
       )}
 
-      {game.awaiting?.isMine && game.awaiting.kind === 'defuse_place' && (
-        <DefuseModal deckCount={game.deckCount} endsAt={game.inputEndsAt} now={now} onPlace={(index) => command('game:placeKitten', { index })} />
+      {game.awaiting?.isMine && (game.awaiting.kind === 'defuse_place' || game.awaiting.kind === 'imploding_place') && (
+        <DefuseModal
+          isImploding={game.awaiting.kind === 'imploding_place'}
+          deckCount={game.deckCount}
+          endsAt={game.inputEndsAt}
+          now={now}
+          onPlace={(index) => command('game:placeKitten', { index })}
+        />
+      )}
+
+      {game.awaiting?.isMine && game.awaiting.kind === 'alter_future' && game.awaiting.futureCards && (
+        <AlterFutureModal
+          cards={game.awaiting.futureCards}
+          endsAt={game.inputEndsAt}
+          now={now}
+          onConfirm={(order) => command('game:alterFuture', { order })}
+        />
       )}
 
       {game.awaiting?.isMine && game.awaiting.kind === 'favor_give' && (
@@ -608,7 +660,19 @@ function ReactionBar(props: {
   );
 }
 
-function DefuseModal({ deckCount, endsAt, now, onPlace }: { deckCount: number; endsAt: number | null; now: number; onPlace: (i: number) => void }) {
+function DefuseModal({
+  isImploding,
+  deckCount,
+  endsAt,
+  now,
+  onPlace,
+}: {
+  isImploding: boolean;
+  deckCount: number;
+  endsAt: number | null;
+  now: number;
+  onPlace: (i: number) => void;
+}) {
   const maxPos = deckCount + 1;
   const [rawPos, setRawPos] = useState('1');
   const parsed = Number(rawPos);
@@ -628,10 +692,16 @@ function DefuseModal({ deckCount, endsAt, now, onPlace }: { deckCount: number; e
   }
 
   return (
-    <Modal title="Gỡ bom thành công! Đặt Mèo Nổ vào đâu?">
+    <Modal
+      title={
+        isImploding
+          ? 'Rút phải Mèo Nổ Đảo Ngược (úp)! Đặt ngửa lại vào đâu?'
+          : 'Gỡ bom thành công! Đặt Mèo Nổ vào đâu?'
+      }
+    >
       <Countdown endsAt={endsAt} now={now} />
       <form className="defuse" onSubmit={submit}>
-        <CardView type="exploding_kitten" />
+        <CardView type={isImploding ? 'imploding_kitten' : 'exploding_kitten'} />
         <label className="field defuse__field">
           <span>Nhập vị trí</span>
           <input
@@ -650,6 +720,55 @@ function DefuseModal({ deckCount, endsAt, now, onPlace }: { deckCount: number; e
           Đặt
         </button>
       </form>
+    </Modal>
+  );
+}
+
+function AlterFutureModal({
+  cards,
+  endsAt,
+  now,
+  onConfirm,
+}: {
+  cards: Card[];
+  endsAt: number | null;
+  now: number;
+  onConfirm: (order: string[]) => void;
+}) {
+  const [list, setList] = useState<Card[]>(() => cards);
+
+  function move(idx: number, delta: -1 | 1) {
+    const target = idx + delta;
+    if (target < 0 || target >= list.length) return;
+    const next = list.slice();
+    const tmp = next[idx]!;
+    next[idx] = next[target]!;
+    next[target] = tmp;
+    setList(next);
+  }
+
+  return (
+    <Modal title="Thay Đổi Tương Lai — sắp xếp 3 lá trên cùng">
+      <Countdown endsAt={endsAt} now={now} />
+      <div className="alter-list">
+        {list.map((c, idx) => (
+          <div key={c.id} className="alter-slot">
+            <span className="muted">#{idx + 1}{idx === 0 ? ' (trên cùng)' : ''}</span>
+            <CardView type={c.type} cardId={c.id} size="sm" />
+            <div className="row">
+              <button type="button" className="icon-btn" disabled={idx === 0} onClick={() => move(idx, -1)} aria-label="Đưa lên">
+                <ArrowUp size={16} />
+              </button>
+              <button type="button" className="icon-btn" disabled={idx === list.length - 1} onClick={() => move(idx, 1)} aria-label="Đưa xuống">
+                <ArrowDown size={16} />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <button type="button" className="btn btn--primary btn--block" onClick={() => onConfirm(list.map((c) => c.id))}>
+        Xác nhận thứ tự
+      </button>
     </Modal>
   );
 }

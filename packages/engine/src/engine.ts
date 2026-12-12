@@ -1,5 +1,5 @@
 import { getEffectHandler } from './behaviors.js';
-import { cardDef, isComboEligible } from './cards.js';
+import { cardDef, isCat, isComboEligible, isFeralCat } from './cards.js';
 import { alivePlayers, nextAlive, playerById, removeCard } from './setup.js';
 import type {
   ApplyResult,
@@ -95,6 +95,20 @@ export function advanceTurn(
     endGame(state, ctx, events);
     return;
   }
+  advanceTurnTo(state, next, ctx, events, nextTurns, isAttack);
+}
+
+/** Moves the turn directly to a specific alive target (used by normal advance & Targeted Attack). */
+function advanceTurnTo(
+  state: GameState,
+  next: PlayerState,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+  nextTurns = 1,
+  isAttack = false,
+): void {
+  const prev = playerById(state, state.currentPlayerId);
+  if (prev && prev.id !== next.id) prev.underAttack = false;
   state.currentPlayerId = next.id;
   next.turnsRemaining = nextTurns;
   next.underAttack = isAttack;
@@ -138,7 +152,7 @@ export function eliminate(
   player: PlayerState,
   ctx: EngineCtx,
   events: DomainEvent[],
-  reason: 'kitten' | 'left' | 'afk',
+  reason: 'kitten' | 'imploding' | 'left' | 'afk',
 ): void {
   player.alive = false;
   player.turnsRemaining = 0;
@@ -148,9 +162,9 @@ export function eliminate(
   state.eliminatedOrder.push(player.id);
 
   // Resolve any pending input owned by the leaving/eliminated player.
-  let kittenAlreadyRemoved = reason === 'kitten';
+  let kittenAlreadyRemoved = reason === 'kitten' || reason === 'imploding';
   if (state.awaiting && state.awaiting.playerId === player.id) {
-    if (state.awaiting.kind === 'defuse_place') {
+    if (state.awaiting.kind === 'defuse_place' || state.awaiting.kind === 'imploding_place') {
       state.deadKittens.push(state.awaiting.kitten);
       kittenAlreadyRemoved = true;
     } else if (state.awaiting.kind === 'favor_give') {
@@ -159,6 +173,11 @@ export function eliminate(
       emit(state, events, 'effect:fizzled', { actorId: player.id, kind: 'pair' }, { now: ctx.now });
     } else if (state.awaiting.kind === 'triple_give') {
       emit(state, events, 'effect:fizzled', { actorId: state.awaiting.requesterId, kind: 'triple' }, { now: ctx.now });
+    } else if (state.awaiting.kind === 'shuffle_deck') {
+      state.deck = ctx.rng.shuffle(state.deck);
+      emit(state, events, 'effect:shuffle', { actorId: player.id, deckCount: state.deck.length, auto: true }, { now: ctx.now });
+    } else if (state.awaiting.kind === 'alter_future') {
+      emit(state, events, 'effect:fizzled', { actorId: player.id, kind: 'alter_the_future' }, { now: ctx.now });
     } else if (state.awaiting.kind === 'five_choice') {
       emit(state, events, 'effect:fizzled', { actorId: player.id, kind: 'five' }, { now: ctx.now });
     }
@@ -170,13 +189,13 @@ export function eliminate(
     state.inputEndsAt = null;
   }
 
-  // M3 §4.5 (A3) & AFK rule (1 + A): if a player leaves or is eliminated for AFK without drawing an EK,
-  // remove 1 EK from the deck (preserving remaining card order) so EK === alivePlayers - 1 holds.
+  // Remove 1 bomb from the deck (prefer Exploding Kitten, fallback Imploding Kitten) to keep bombs === alive - 1.
   if ((reason === 'left' || reason === 'afk') && !kittenAlreadyRemoved) {
-    const ekIdx = state.deck.findIndex((c) => c.type === 'exploding_kitten');
-    if (ekIdx !== -1) {
-      const [removedEk] = state.deck.splice(ekIdx, 1);
-      if (removedEk) state.deadKittens.push(removedEk);
+    let bombIdx = state.deck.findIndex((c) => c.type === 'exploding_kitten');
+    if (bombIdx === -1) bombIdx = state.deck.findIndex((c) => c.type === 'imploding_kitten');
+    if (bombIdx !== -1) {
+      const [removedBomb] = state.deck.splice(bombIdx, 1);
+      if (removedBomb) state.deadKittens.push(removedBomb);
     }
   }
 
@@ -288,7 +307,13 @@ function resolvePending(state: GameState, ctx: EngineCtx, events: DomainEvent[])
       events,
       emit: (type, payload, to) => emit(state, events, type, payload, to ? { now: ctx.now, to } : { now: ctx.now }),
       advanceTurn: (nextTurns, isAttack) => advanceTurn(state, ctx, events, nextTurns, isAttack),
+      advanceTurnTo: (targetId, nextTurns, isAttack) => {
+        const t = playerById(state, targetId);
+        if (t && t.alive) advanceTurnTo(state, t, ctx, events, nextTurns, isAttack);
+        else advanceTurn(state, ctx, events, nextTurns, isAttack);
+      },
       consumeTurn: (player) => consumeTurn(state, player, ctx, events),
+      drawFromBottom: (player) => drawForPlayer(state, player, ctx, events, true),
     });
     if (outcome === 'handled') return;
   }
@@ -347,6 +372,12 @@ function dispatch(state: GameState, cmd: Command, ctx: EngineCtx, events: Domain
     case 'PICK_CARD':
       handlePickCard(state, cmd, ctx, events);
       return;
+    case 'SHUFFLE_DECK':
+      handleShuffleDeck(state, cmd, ctx, events);
+      return;
+    case 'ALTER_FUTURE':
+      handleAlterFuture(state, cmd, ctx, events);
+      return;
     case 'CHOOSE_DISCARD':
       handleChooseDiscard(state, cmd, ctx, events);
       return;
@@ -369,16 +400,29 @@ function requireCurrent(state: GameState, playerId: string): PlayerState {
   return player;
 }
 
-function requireTarget(state: GameState, actor: PlayerState, targetId: string): PlayerState {
+function requireTarget(state: GameState, actor: PlayerState, targetId: string, requireCards = true): PlayerState {
   const target = playerById(state, targetId);
   if (!target) throw new RuleError('TARGET_NOT_FOUND', 'Không tìm thấy người được chọn.');
   if (target.id === actor.id) throw new RuleError('TARGET_IS_SELF', 'Phải chọn người khác.');
   if (!target.alive) throw new RuleError('TARGET_ELIMINATED', 'Người này đã bị loại.');
-  if (target.hand.length === 0) throw new RuleError('TARGET_HAS_NO_CARDS', 'Người này không còn lá bài.');
+  if (requireCards && target.hand.length === 0) throw new RuleError('TARGET_HAS_NO_CARDS', 'Người này không còn lá bài.');
   return target;
 }
 
 type PlayCommand = Extract<Command, { type: 'PLAY_CARDS' }>;
+
+/** Checks whether 2 or 3 cards form a valid matching Pair/Triple (supporting Feral Cat as wild Cat ONLY). */
+function isMatchingCombo(cards: Card[]): boolean {
+  if (!cards.every((c) => isComboEligible(c.type))) return false;
+  const nonFeral = cards.filter((c) => !isFeralCat(c.type));
+  // All Feral Cats (2 or 3) -> valid!
+  if (nonFeral.length === 0) return true;
+  // If any Feral Cat is mixed in, all non-Feral cards must be standard Cat cards (NOT Favor!) of the same type.
+  if (nonFeral.length < cards.length) {
+    if (!nonFeral.every((c) => isCat(c.type))) return false;
+  }
+  return new Set(nonFeral.map((c) => c.type)).size === 1;
+}
 
 /** §5/§6: decides whether the selection is a single card, a pair, a triple or a five-card combo. */
 function buildEffect(cards: Card[], cmd: PlayCommand): Effect {
@@ -400,29 +444,32 @@ function buildEffect(cards: Card[], cmd: PlayCommand): Effect {
       case 'favor':
         if (!cmd.targetId) throw new RuleError('TARGET_REQUIRED', 'Nhờ Vả cần chọn người chơi.');
         return { kind: 'favor', targetId: cmd.targetId };
+      case 'reverse':
+        return { kind: 'reverse' };
+      case 'draw_from_bottom':
+        return { kind: 'draw_from_bottom' };
+      case 'alter_the_future':
+        return { kind: 'alter_the_future' };
+      case 'targeted_attack':
+        if (!cmd.targetId) throw new RuleError('TARGET_REQUIRED', 'Tấn Công Chỉ Định cần chọn người chơi.');
+        return { kind: 'targeted_attack', targetId: cmd.targetId };
       default:
         throw new RuleError('CARD_NOT_PLAYABLE_ALONE', 'Lá này không đánh lẻ được.');
     }
   }
 
   const distinct = new Set(cards.map((c) => c.type));
-  if (distinct.has('exploding_kitten')) {
-    throw new RuleError('KITTEN_NOT_PLAYABLE', 'Mèo Nổ không bao giờ nằm trên tay.');
+  if (distinct.has('exploding_kitten') || distinct.has('imploding_kitten')) {
+    throw new RuleError('KITTEN_NOT_PLAYABLE', 'Lá Mèo Nổ không bao giờ đánh từ tay.');
   }
-  if (n === 2 && distinct.size === 1) {
-    if (!cards.every((c) => isComboEligible(c.type))) {
-      throw new RuleError('INVALID_COMBO', 'Đánh Đôi chỉ áp dụng cho lá Mèo hoặc Favor.');
-    }
+  if (n === 2 && isMatchingCombo(cards)) {
     if (!cmd.targetId) throw new RuleError('TARGET_REQUIRED', 'Đôi cần chọn người chơi.');
     return { kind: 'pair', targetId: cmd.targetId };
   }
-  if (n === 3 && distinct.size === 1) {
-    if (!cards.every((c) => isComboEligible(c.type))) {
-      throw new RuleError('INVALID_COMBO', 'Đánh Bộ 3 chỉ áp dụng cho lá Mèo hoặc Favor.');
-    }
+  if (n === 3 && isMatchingCombo(cards)) {
     if (!cmd.targetId) throw new RuleError('TARGET_REQUIRED', 'Bộ 3 cần chọn người chơi.');
     if (!cmd.namedType) throw new RuleError('NAME_REQUIRED', 'Bộ 3 cần gọi tên một loại lá.');
-    if (cmd.namedType === 'exploding_kitten') {
+    if (cmd.namedType === 'exploding_kitten' || cmd.namedType === 'imploding_kitten') {
       throw new RuleError('KITTEN_NOT_NAMEABLE', 'Không thể gọi tên Mèo Nổ.');
     }
     return { kind: 'triple', targetId: cmd.targetId, namedType: cmd.namedType };
@@ -459,7 +506,9 @@ function handlePlayCards(
   }
 
   const effect = buildEffect(cards, cmd);
-  if ('targetId' in effect) requireTarget(state, actor, effect.targetId);
+  if ('targetId' in effect) {
+    requireTarget(state, actor, effect.targetId, effect.kind !== 'targeted_attack');
+  }
 
   // Committed: played cards go to the discard pile even if the action gets Noped (§7).
   for (const card of cards) removeCard(actor.hand, card.id);
@@ -564,9 +613,34 @@ function drawForPlayer(
   actor: PlayerState,
   ctx: EngineCtx,
   events: DomainEvent[],
+  fromBottom = false,
 ): void {
-  const card = state.deck.shift();
+  const card = fromBottom ? state.deck.pop() : state.deck.shift();
   if (!card) throw new RuleError('DECK_EMPTY', 'Chồng bài đã hết.');
+
+  if (card.type === 'imploding_kitten') {
+    if (card.faceUp) {
+      // Face-up Imploding Kitten: explodes immediately, ignores Defuse and cannot be Noped.
+      emit(state, events, 'imploding:exploded', { playerId: actor.id }, { now: ctx.now });
+      state.deadKittens.push(card);
+      eliminate(state, actor, ctx, events, 'imploding');
+      return;
+    }
+    // Face-down Imploding Kitten: publicly revealed, re-inserted face-up without spending Defuse.
+    state.phase = 'AwaitingInput';
+    state.awaiting = { kind: 'imploding_place', playerId: actor.id, kitten: card };
+    state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
+    state.turnEndsAt = null;
+    emit(state, events, 'imploding:drawn_facedown', { playerId: actor.id }, { now: ctx.now });
+    emit(
+      state,
+      events,
+      'imploding:prompt',
+      { playerId: actor.id, deckSize: state.deck.length, card },
+      { now: ctx.now, to: actor.id },
+    );
+    return;
+  }
 
   if (card.type === 'exploding_kitten') {
     emit(state, events, 'kitten:drawn', { playerId: actor.id }, { now: ctx.now });
@@ -612,17 +686,22 @@ function drawForPlayer(
   consumeTurn(state, actor, ctx, events);
 }
 
-/** §5: Defuse — the player secretly chooses where the kitten goes back (0 = top). */
+/** §5 / Imploding: secretly re-insert Exploding Kitten (face-down) or Imploding Kitten (face-up). */
 function handlePlaceKitten(
   state: GameState,
   cmd: Extract<Command, { type: 'PLACE_KITTEN' }>,
   ctx: EngineCtx,
   events: DomainEvent[],
 ): void {
-  if (state.phase !== 'AwaitingInput' || !state.awaiting || state.awaiting.kind !== 'defuse_place') {
+  const awaiting = state.awaiting;
+  if (
+    state.phase !== 'AwaitingInput' ||
+    !awaiting ||
+    (awaiting.kind !== 'defuse_place' && awaiting.kind !== 'imploding_place')
+  ) {
     throw new RuleError('NO_PENDING_CHOICE', 'Không có Mèo Nổ nào đang chờ đặt lại.');
   }
-  if (state.awaiting.playerId !== cmd.playerId) {
+  if (awaiting.playerId !== cmd.playerId) {
     throw new RuleError('NOT_YOUR_CHOICE', 'Không phải lượt chọn của bạn.');
   }
   const actor = playerById(state, cmd.playerId);
@@ -631,16 +710,24 @@ function handlePlaceKitten(
   const size = state.deck.length;
   const raw = Number.isFinite(cmd.index) ? Math.trunc(cmd.index) : size;
   const index = Math.max(0, Math.min(size, raw));
-  state.deck.splice(index, 0, state.awaiting.kitten);
+  const kitten: Card = awaiting.kind === 'imploding_place' ? { ...awaiting.kitten, faceUp: true } : awaiting.kitten;
+  const isImploding = awaiting.kind === 'imploding_place';
+  state.deck.splice(index, 0, kitten);
   state.awaiting = null;
   state.inputEndsAt = null;
 
-  emit(state, events, 'kitten:placed', { playerId: actor.id }, { now: ctx.now });
+  emit(
+    state,
+    events,
+    isImploding ? 'imploding:placed' : 'kitten:placed',
+    { playerId: actor.id, ...(isImploding ? { onTop: index === 0 } : {}) },
+    { now: ctx.now },
+  );
   emit(
     state,
     events,
     'kitten:placed_you',
-    { index, deckSize: state.deck.length },
+    { index, deckSize: state.deck.length, isImploding },
     { now: ctx.now, to: actor.id },
   );
 
@@ -748,6 +835,66 @@ function handlePickCard(
   emit(state, events, 'card:lost', { toId: actor.id, card: stolen }, { now: ctx.now, to: target.id });
 }
 
+/** §5: Shuffle — player manually clicks Shuffle within 10s (or server auto-shuffles on timeout). */
+function handleShuffleDeck(
+  state: GameState,
+  cmd: Extract<Command, { type: 'SHUFFLE_DECK' }>,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): void {
+  if (state.phase !== 'AwaitingInput' || !state.awaiting || state.awaiting.kind !== 'shuffle_deck') {
+    throw new RuleError('NO_PENDING_CHOICE', 'Không có lượt xào bài nào đang chờ.');
+  }
+  if (state.awaiting.playerId !== cmd.playerId) {
+    throw new RuleError('NOT_YOUR_CHOICE', 'Không phải lượt xào bài của bạn.');
+  }
+  state.deck = ctx.rng.shuffle(state.deck);
+  state.awaiting = null;
+  state.inputEndsAt = null;
+  state.phase = 'AwaitingAction';
+  state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+  emit(
+    state,
+    events,
+    'effect:shuffle',
+    { actorId: cmd.playerId, deckCount: state.deck.length, auto: false },
+    { now: ctx.now },
+  );
+}
+
+/** Imploding: Alter the Future — reorder the top 1..3 cards of the draw pile. */
+function handleAlterFuture(
+  state: GameState,
+  cmd: Extract<Command, { type: 'ALTER_FUTURE' }>,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): void {
+  const awaiting = state.awaiting;
+  if (state.phase !== 'AwaitingInput' || !awaiting || awaiting.kind !== 'alter_future') {
+    throw new RuleError('NO_PENDING_CHOICE', 'Không có lượt Thay Đổi Tương Lai nào đang chờ.');
+  }
+  if (awaiting.playerId !== cmd.playerId) {
+    throw new RuleError('NOT_YOUR_CHOICE', 'Không phải lượt chọn của bạn.');
+  }
+  const top = state.deck.slice(0, awaiting.count);
+  if (cmd.order.length !== top.length || new Set(cmd.order).size !== top.length) {
+    throw new RuleError('INVALID_ORDER', 'Thứ tự sắp xếp không hợp lệ.');
+  }
+  const byId = new Map(top.map((c) => [c.id, c]));
+  const reordered: Card[] = [];
+  for (const id of cmd.order) {
+    const c = byId.get(id);
+    if (!c) throw new RuleError('INVALID_ORDER', 'Thứ tự sắp xếp không hợp lệ.');
+    reordered.push(c);
+  }
+  state.deck.splice(0, awaiting.count, ...reordered);
+  state.awaiting = null;
+  state.inputEndsAt = null;
+  state.phase = 'AwaitingAction';
+  state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+  emit(state, events, 'effect:alter_future', { actorId: cmd.playerId, count: awaiting.count }, { now: ctx.now });
+}
+
 /** §6: five different cards — look through the discard pile and take one. */
 function handleChooseDiscard(
   state: GameState,
@@ -848,22 +995,39 @@ function autoAnswer(state: GameState, ctx: EngineCtx, events: DomainEvent[]): vo
   const awaiting = state.awaiting;
   if (!awaiting) return;
 
-  if (awaiting.kind === 'defuse_place') {
+  if (awaiting.kind === 'defuse_place' || awaiting.kind === 'imploding_place') {
     const index = ctx.rng.int(state.deck.length + 1);
     const player = playerById(state, awaiting.playerId);
     if (!player) return;
-    state.deck.splice(index, 0, awaiting.kitten);
+    const isImploding = awaiting.kind === 'imploding_place';
+    const kitten: Card = isImploding ? { ...awaiting.kitten, faceUp: true } : awaiting.kitten;
+    state.deck.splice(index, 0, kitten);
     state.awaiting = null;
     state.inputEndsAt = null;
-    emit(state, events, 'kitten:placed', { playerId: player.id }, { now: ctx.now });
+    emit(
+      state,
+      events,
+      isImploding ? 'imploding:placed' : 'kitten:placed',
+      { playerId: player.id, ...(isImploding ? { onTop: index === 0 } : {}) },
+      { now: ctx.now },
+    );
     emit(
       state,
       events,
       'kitten:placed_you',
-      { index, deckSize: state.deck.length },
+      { index, deckSize: state.deck.length, isImploding },
       { now: ctx.now, to: player.id },
     );
     consumeTurn(state, player, ctx, events);
+    return;
+  }
+
+  if (awaiting.kind === 'alter_future') {
+    state.awaiting = null;
+    state.inputEndsAt = null;
+    state.phase = 'AwaitingAction';
+    state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+    emit(state, events, 'effect:alter_future', { actorId: awaiting.playerId, count: awaiting.count }, { now: ctx.now });
     return;
   }
 
@@ -916,6 +1080,22 @@ function autoAnswer(state: GameState, ctx: EngineCtx, events: DomainEvent[]): vo
     state.inputEndsAt = null;
     state.phase = 'AwaitingAction';
     state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+    return;
+  }
+
+  if (awaiting.kind === 'shuffle_deck') {
+    state.deck = ctx.rng.shuffle(state.deck);
+    state.awaiting = null;
+    state.inputEndsAt = null;
+    state.phase = 'AwaitingAction';
+    state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+    emit(
+      state,
+      events,
+      'effect:shuffle',
+      { actorId: awaiting.playerId, deckCount: state.deck.length, auto: true },
+      { now: ctx.now },
+    );
     return;
   }
 

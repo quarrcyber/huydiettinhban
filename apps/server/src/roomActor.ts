@@ -2,8 +2,9 @@ import {
   applyCommand,
   filterEventsForPlayer,
   getProfile,
+  maxPlayersForEditions,
   nextDeadline,
-  profileForPlayerCount,
+  profileForPlayers,
   projectState,
   setConnected,
   setupGame,
@@ -47,6 +48,8 @@ const HOST_TRANSFER_DELAY_MS = 30_000;
 /** Matches the 10-minute device session TTL so a disconnected player can rejoin from the same browser. */
 const SOLO_CLOSE_DELAY_MS = 10 * 60_000;
 const EMPTY_ROOM_TTL_MS = 10 * 60_000;
+/** Auto-close unstarted lobbies after 15 minutes to prevent spam and resource exhaustion. */
+export const LOBBY_IDLE_TIMEOUT_MS = 15 * 60_000;
 const COMMAND_LRU_LIMIT = 200;
 
 export class RoomActor {
@@ -65,12 +68,15 @@ export class RoomActor {
   private hostTransferTimer: ReturnType<typeof setTimeout> | null = null;
   private soloCloseTimer: ReturnType<typeof setTimeout> | null = null;
   private emptyRoomTimer: ReturnType<typeof setTimeout> | null = null;
+  private lobbyIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  private lobbyExpiresAt: number | null = null;
   private readonly onExpired: (code: string) => void;
   private readonly onSessionRegistered: (tokenHash: string, roomCode: string, playerId: string) => void;
   private readonly onSessionTouched: ((tokenHash: string) => void) | undefined;
   private readonly onSessionRevoked: (tokenHash: string) => void;
   private readonly engineOptions: EngineOptions;
   private readonly soloCloseDelayMs: number;
+  private readonly lobbyIdleTimeoutMs: number;
   private readonly persistence: Persistence | undefined;
 
   constructor(opts: {
@@ -85,6 +91,7 @@ export class RoomActor {
     onSessionRevoked: (tokenHash: string) => void;
     engineOptions?: EngineOptions;
     soloCloseDelayMs?: number;
+    lobbyIdleTimeoutMs?: number;
     persistence?: Persistence;
   }) {
     this.id = opts.restored?.id ?? opts.id ?? newId();
@@ -96,6 +103,7 @@ export class RoomActor {
     this.onSessionRevoked = opts.onSessionRevoked;
     this.engineOptions = opts.engineOptions ?? DEFAULT_ENGINE_OPTIONS;
     this.soloCloseDelayMs = opts.soloCloseDelayMs ?? SOLO_CLOSE_DELAY_MS;
+    this.lobbyIdleTimeoutMs = opts.lobbyIdleTimeoutMs ?? LOBBY_IDLE_TIMEOUT_MS;
     this.persistence = opts.persistence;
 
     if (opts.restored) {
@@ -120,6 +128,8 @@ export class RoomActor {
       }
       if (this.status === 'playing' && this.game) {
         this.scheduleNextGameTimer();
+      } else if (this.status === 'lobby') {
+        this.scheduleLobbyIdleClose();
       }
       this.scheduleEmptyTimerIfNeeded();
       return;
@@ -144,6 +154,7 @@ export class RoomActor {
     this.players.push(hostPlayer);
     this.onSessionRegistered(tokenHash, this.code, hostId);
     this.initialHostToken = token;
+    this.scheduleLobbyIdleClose();
     this.scheduleEmptyTimerIfNeeded();
     this.persistRoom();
     this.persistPlayer(hostPlayer, true);
@@ -231,8 +242,12 @@ export class RoomActor {
   // Lobby & session lifecycle
   // -------------------------------------------------------------------------
 
+  effectiveMaxPlayers(): number {
+    return maxPlayersForEditions(this.editions);
+  }
+
   joinLobby(nickname: string): AckResponse<{ playerId: string; sessionToken: string; room: RoomView }> {
-    if (this.players.length >= this.maxPlayers) {
+    if (this.players.length >= this.effectiveMaxPlayers()) {
       return { ok: false, code: 'ROOM_FULL', message: 'Phòng đã đầy.' };
     }
     const clean = nickname.trim();
@@ -331,10 +346,10 @@ export class RoomActor {
     return this.players.filter((p) => p.isConnected).length;
   }
 
-  private closeRoom(message: string): void {
+  private closeRoom(message: string, reason = 'NOT_ENOUGH_PLAYERS'): void {
     console.log(`[room ${this.code}] closing: ${message}`);
     for (const p of this.players) {
-      p.socket?.emit('room:closed', { roomCode: this.code, reason: 'NOT_ENOUGH_PLAYERS', message });
+      p.socket?.emit('room:closed', { roomCode: this.code, reason, message });
     }
     this.dispose();
     this.onExpired(this.code);
@@ -391,6 +406,7 @@ export class RoomActor {
       this.clearGameTimer();
       this.game = null;
       this.status = 'lobby';
+      this.scheduleLobbyIdleClose();
       for (const p of this.players) {
         p.inLobby = true;
         p.recentCommands.clear();
@@ -424,6 +440,10 @@ export class RoomActor {
       return { ok: false, code: 'GAME_IN_PROGRESS', message: 'Không thể đổi bộ bài khi trận đang diễn ra.' };
     }
     this.editions = Array.from(new Set(editions));
+    // Imploding Kittens requires Original Edition as base deck.
+    if (this.editions.includes('imploding') && !this.editions.includes('original')) {
+      this.editions.unshift('original');
+    }
     this.broadcastRoomState();
     return { ok: true };
   }
@@ -509,14 +529,19 @@ export class RoomActor {
       return { ok: false, code: 'PLAYERS_NOT_READY', message: 'Vẫn còn người chơi chưa sẵn sàng.' };
     }
 
-    const profileId = profileForPlayerCount(this.players.length);
+    const profileId = profileForPlayers(this.players.length, this.editions);
     if (!profileId) {
-      return { ok: false, code: 'NOT_ENOUGH_PLAYERS', message: 'Số người chơi không được hỗ trợ.' };
+      return {
+        ok: false,
+        code: 'NOT_ENOUGH_PLAYERS',
+        message: `Số người chơi (${this.players.length}) vượt quá giới hạn của bộ bài đã chọn (tối đa ${this.effectiveMaxPlayers()}).`,
+      };
     }
     const { state, events } = setupGame(
       {
         gameId: newId(),
         profileId,
+        editions: this.editions,
         players: this.players
           .slice()
           .sort((a, b) => a.seat - b.seat)
@@ -530,6 +555,7 @@ export class RoomActor {
       p.inLobby = false;
       p.recentCommands.clear();
     }
+    this.clearLobbyIdleTimer();
     this.game = state;
     this.status = 'playing';
     this.syncPostCommand(events);
@@ -547,6 +573,7 @@ export class RoomActor {
     this.clearGameTimer();
     this.game = null;
     this.status = 'lobby';
+    this.scheduleLobbyIdleClose();
     for (const p of this.players) {
       p.inLobby = true;
       p.isReady = p.id === this.hostPlayerId;
@@ -683,7 +710,7 @@ export class RoomActor {
   // -------------------------------------------------------------------------
 
   buildRoomView(forPlayerId: string): RoomView {
-    const profileId = this.players.length >= 2 ? profileForPlayerCount(this.players.length) : null;
+    const profileId = this.players.length >= 2 ? profileForPlayers(this.players.length, this.editions) : null;
     const isHouseRule = profileId ? getProfile(profileId).isHouseRule : false;
     const lobbyPlayers: LobbyPlayerView[] = this.players
       .slice()
@@ -703,7 +730,7 @@ export class RoomActor {
       roomCode: this.code,
       status: this.status,
       hostPlayerId: this.hostPlayerId,
-      maxPlayers: this.maxPlayers,
+      maxPlayers: this.effectiveMaxPlayers(),
       profileId,
       editions: this.editions.slice(),
       isHouseRule,
@@ -711,6 +738,7 @@ export class RoomActor {
       players: lobbyPlayers,
       youId: forPlayerId,
       youInLobby: this.status === 'lobby' || (me?.inLobby ?? false),
+      lobbyExpiresAt: this.status === 'lobby' ? this.lobbyExpiresAt : null,
       game: this.game ? projectState(this.game, forPlayerId) : null,
     };
   }
@@ -803,11 +831,33 @@ export class RoomActor {
     }
   }
 
+  private scheduleLobbyIdleClose(): void {
+    this.clearLobbyIdleTimer();
+    this.lobbyExpiresAt = Date.now() + this.lobbyIdleTimeoutMs;
+    this.lobbyIdleTimer = setTimeout(() => {
+      void this.enqueue(() => {
+        this.lobbyIdleTimer = null;
+        if (this.status === 'lobby') {
+          this.closeRoom('Phòng đã tự đóng sau 15 phút chờ chưa bắt đầu trò chơi.', 'LOBBY_TIMEOUT');
+        }
+      });
+    }, this.lobbyIdleTimeoutMs);
+  }
+
+  private clearLobbyIdleTimer(): void {
+    if (this.lobbyIdleTimer) {
+      clearTimeout(this.lobbyIdleTimer);
+      this.lobbyIdleTimer = null;
+    }
+    this.lobbyExpiresAt = null;
+  }
+
   dispose(): void {
     this.clearGameTimer();
     this.clearHostTransferTimer();
     this.clearSoloCloseTimer();
     this.clearEmptyTimer();
+    this.clearLobbyIdleTimer();
     for (const p of this.players) {
       this.onSessionRevoked(p.tokenHash);
       p.socket?.disconnect('ROOM_CLOSED');

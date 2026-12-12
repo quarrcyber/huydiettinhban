@@ -1,12 +1,14 @@
-import type { CardType } from './types.js';
+import type { CardType, EditionId } from './types.js';
 
 export interface CardDefinition {
   type: CardType;
   nameVn: string;
   nameEn: string;
+  /** Which edition/expansion this card belongs to. */
+  expansion?: EditionId;
   /** Icon key; the client maps it to an emoji/glyph. No licensed artwork required. */
   icon: string;
-  /** Copies per 56-card deck. */
+  /** Copies per deck / expansion pack. */
   count: number;
   nopeable: boolean;
   playableAlone: boolean;
@@ -144,6 +146,73 @@ export const CARD_DEFINITIONS: readonly CardDefinition[] = [
     playableAlone: false,
     description: 'Lá mèo. Chỉ dùng trong combo: Đôi, Bộ 3, Bộ 5.',
   },
+  // ---- Imploding Kittens Expansion (20 cards; only active when 'imploding' is selected) ----
+  {
+    type: 'imploding_kitten',
+    nameVn: 'Mèo Nổ Đảo Ngược',
+    nameEn: 'Imploding Kitten',
+    expansion: 'imploding',
+    icon: 'imploding_kitten',
+    count: 1,
+    nopeable: false,
+    playableAlone: false,
+    description: 'Rút lúc úp: lật ngửa và nhét lại chồng rút (không tốn Defuse). Rút lúc ngửa: nổ ngay, không thể Defuse hay Nope.',
+  },
+  {
+    type: 'reverse',
+    nameVn: 'Đảo Chiều',
+    nameEn: 'Reverse',
+    expansion: 'imploding',
+    icon: 'reverse',
+    count: 4,
+    nopeable: true,
+    playableAlone: true,
+    description: 'Đảo ngược chiều đánh của bàn và kết thúc 1 lượt không cần bốc bài.',
+  },
+  {
+    type: 'draw_from_bottom',
+    nameVn: 'Bốc Từ Đáy',
+    nameEn: 'Draw From the Bottom',
+    expansion: 'imploding',
+    icon: 'draw_from_bottom',
+    count: 4,
+    nopeable: true,
+    playableAlone: true,
+    description: 'Kết thúc lượt bằng cách rút lá ở đáy chồng bài thay vì trên đỉnh.',
+  },
+  {
+    type: 'alter_the_future',
+    nameVn: 'Thay Đổi Tương Lai',
+    nameEn: 'Alter the Future (3x)',
+    expansion: 'imploding',
+    icon: 'alter_the_future',
+    count: 4,
+    nopeable: true,
+    playableAlone: true,
+    description: 'Bí mật xem 3 lá trên cùng chồng rút và tự do sắp xếp lại thứ tự.',
+  },
+  {
+    type: 'feral_cat',
+    nameVn: 'Mèo Hoang',
+    nameEn: 'Feral Cat',
+    expansion: 'imploding',
+    icon: 'feral_cat',
+    count: 4,
+    nopeable: false,
+    playableAlone: false,
+    description: 'Lá Mèo vạn năng: ghép với bất kỳ lá Mèo thường nào để Đôi/Bộ 3 (không ghép lá chức năng).',
+  },
+  {
+    type: 'targeted_attack',
+    nameVn: 'Tấn Công Chỉ Định',
+    nameEn: 'Targeted Attack (2x)',
+    expansion: 'imploding',
+    icon: 'targeted_attack',
+    count: 3,
+    nopeable: true,
+    playableAlone: true,
+    description: 'Kết thúc lượt và chỉ định 1 người chơi khác đi 2 lượt (cộng dồn nếu đang bị Attack).',
+  },
 ] as const;
 
 const BY_TYPE = new Map<CardType, CardDefinition>(CARD_DEFINITIONS.map((d) => [d.type, d]));
@@ -158,9 +227,19 @@ export function isCat(type: CardType): boolean {
   return type.startsWith('cat_');
 }
 
-/** Only Cat cards and Favor are eligible for Pair, Triple, and Five-different combos. */
+export function isFeralCat(type: CardType): boolean {
+  return type === 'feral_cat';
+}
+
+/** Cat cards + Favor (+ Feral Cat when Imploding is active) are eligible for combos. */
 export function isComboEligible(type: CardType): boolean {
-  return isCat(type) || type === 'favor';
+  return isCat(type) || type === 'favor' || type === 'feral_cat';
+}
+
+/** Returns card types that belong to the active editions (used for Triple naming, etc.). */
+export function activeCardTypes(editions: readonly EditionId[]): CardType[] {
+  const set = new Set<EditionId>(editions);
+  return CARD_DEFINITIONS.filter((d) => set.has(d.expansion ?? 'original')).map((d) => d.type);
 }
 
 export function isNopeable(type: CardType): boolean {

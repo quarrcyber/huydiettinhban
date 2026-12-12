@@ -12,6 +12,10 @@ const EFFECT_LABEL: Record<string, string> = {
   pair: 'Đôi',
   triple: 'Bộ 3',
   five: 'Bộ 5 khác nhau',
+  reverse: 'Đảo Chiều',
+  draw_from_bottom: 'Bốc Từ Đáy',
+  alter_the_future: 'Thay Đổi Tương Lai',
+  targeted_attack: 'Tấn Công Chỉ Định',
 };
 
 export function effectLabel(kind: string): string {
@@ -41,10 +45,24 @@ export function formatHistory(h: HistoryEntry, nameOf: NameOf): string | null {
       return `${effectLabel(String(p.effectKind))} của ${nameOf(p.actorId)} bị hủy`;
     case 'effect:attack':
       return `${nameOf(p.actorId)} tấn công người kế tiếp`;
+    case 'effect:targeted_attack':
+      return `${nameOf(p.actorId)} tấn công chỉ định ${nameOf(p.targetId)} (${String(p.nextTurns ?? 2)} lượt)`;
+    case 'effect:reverse':
+      return `${nameOf(p.actorId)} đảo chiều bàn chơi`;
+    case 'effect:draw_from_bottom':
+      return `${nameOf(p.actorId)} bốc bài từ đáy chồng bài`;
+    case 'effect:alter_future_prompt':
+      return `${nameOf(p.actorId)} đang sắp xếp 3 lá trên cùng…`;
+    case 'effect:alter_future':
+      return `${nameOf(p.actorId)} đã sắp xếp lại ${String(p.count ?? 3)} lá trên cùng`;
     case 'effect:skip':
       return `${nameOf(p.actorId)} bỏ lượt`;
+    case 'effect:shuffle_prompt':
+      return `${nameOf(p.actorId)} đang chuẩn bị xào chồng bài…`;
     case 'effect:shuffle':
-      return `Chồng bài đã được xào`;
+      return p.auto
+        ? `Hết 10s — tự động xào chồng bài`
+        : `${nameOf(p.actorId)} đã xào chồng bài`;
     case 'effect:future':
       return `${nameOf(p.actorId)} nhìn 3 lá trên cùng`;
     case 'effect:favor':
@@ -73,6 +91,14 @@ export function formatHistory(h: HistoryEntry, nameOf: NameOf): string | null {
       return `${nameOf(p.playerId)} bốc 1 lá`;
     case 'kitten:drawn':
       return `${nameOf(p.playerId)} bốc phải MÈO NỔ!`;
+    case 'imploding:drawn_facedown':
+      return `${nameOf(p.playerId)} rút phải MÈO NỔ ĐẢO NGƯỢC (úp) — lật ngửa đặt lại!`;
+    case 'imploding:placed':
+      return p.onTop
+        ? `${nameOf(p.playerId)} đặt ngửa Mèo Nổ Đảo Ngược ngay trên ĐỈNH chồng bài!`
+        : `${nameOf(p.playerId)} đã đặt ngửa Mèo Nổ Đảo Ngược vào chồng bài`;
+    case 'imploding:exploded':
+      return `${nameOf(p.playerId)} rút phải MÈO NỔ ĐẢO NGƯỢC đang ngửa — NỔ NGAY!`;
     case 'defuse:played':
       return `${nameOf(p.actorId)} gỡ bom thành công`;
     case 'kitten:placed':
@@ -86,7 +112,9 @@ export function formatHistory(h: HistoryEntry, nameOf: NameOf): string | null {
         ? `${nameOf(p.playerId)} rời trận`
         : p.reason === 'afk'
           ? `${nameOf(p.playerId)} bị loại do hết giờ 3 lượt liên tiếp!`
-          : `${nameOf(p.playerId)} đã nổ tung!`;
+          : p.reason === 'imploding'
+            ? `${nameOf(p.playerId)} đã nổ tung bởi Mèo Nổ Đảo Ngược!`
+            : `${nameOf(p.playerId)} đã nổ tung!`;
     case 'game:over':
       return p.winnerId ? `${nameOf(p.winnerId)} chiến thắng!` : 'Ván đấu kết thúc';
     default:

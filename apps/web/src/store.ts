@@ -28,6 +28,8 @@ interface State {
   fx: Fx | null;
   /** Increments when the Pair target shuffles their hand while you are picking. */
   targetShuffleSeq: number;
+  /** Increments whenever the draw pile is shuffled to trigger the in-place spin animation. */
+  deckShuffleSeq: number;
 
   navigate(path: string, replace?: boolean): void;
   connect(code: string, session: StoredSession): void;
@@ -57,6 +59,7 @@ export const useGame = create<State>((set, get) => ({
   toasts: [],
   fx: null,
   targetShuffleSeq: 0,
+  deckShuffleSeq: 0,
 
   navigate(path, replace = false) {
     if (replace) window.history.replaceState(null, '', path);
@@ -201,6 +204,9 @@ function handleEvents(events: DomainEvent[], room: RoomView, set: Setter, get: (
         break;
       case 'effect:pair_prompt':
         set({ targetShuffleSeq: 0 });
+        break;
+      case 'effect:shuffle':
+        set({ deckShuffleSeq: get().deckShuffleSeq + 1 });
         break;
       case 'card:drawn':
         get().toast(`Bạn bốc được ${cardName((p.card as { type: CardType }).type)}`);

@@ -1,0 +1,13 @@
+{
+  "id": "imploding",
+  "name": "Imploding Kittens",
+  "version": "1.0.0",
+  "requires": ["original"],
+  "cardCount": 20,
+  "maxPlayersSingleDeck": 6,
+  "maxPlayersDoubleDeck": 10,
+  "sharedCardBack": "/assets/cards/backs/card-back-01.png",
+  "assetManifest": "expansions/imploding/assets/asset-manifest.json",
+  "publicAssetRoot": "/assets/expansions/imploding",
+  "description": "Bổ sung 20 lá (6 loại mới), nâng giới hạn lên 6 người (1 bộ) hoặc 10 người (2 bộ Original + 1 bộ Imploding)."
+}

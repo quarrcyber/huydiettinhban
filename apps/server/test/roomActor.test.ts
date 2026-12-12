@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { RoomManager } from '../src/roomManager.js';
-import type { SocketSender } from '../src/roomActor.js';
+import { RoomActor, type SocketSender } from '../src/roomActor.js';
 
 function fakeSocket(id: string): SocketSender & { sent: Array<{ event: string; payload: unknown }>; disconnected: boolean } {
   const sock = {
@@ -93,5 +93,67 @@ describe('RoomManager & RoomActor', () => {
     expect(s1New.sent.some((m) => m.event === 'room:closed')).toBe(true);
 
     mgr.disposeAll();
+  });
+
+  it('auto-closes an unstarted lobby after lobbyIdleTimeoutMs and disconnects players', async () => {
+    let expiredCode: string | null = null;
+    const revoked: string[] = [];
+    const room = new RoomActor({
+      code: 'IDLE01',
+      maxPlayers: 5,
+      hostNickname: 'Host',
+      lobbyIdleTimeoutMs: 40,
+      onExpired: (c) => {
+        expiredCode = c;
+      },
+      onSessionRegistered: () => {},
+      onSessionRevoked: (h) => {
+        revoked.push(h);
+      },
+    });
+    const hostId = room.players[0]!.id;
+    const sock = fakeSocket('idle-host');
+    room.attachSocket(hostId, sock);
+    expect(room.buildRoomView(hostId).lobbyExpiresAt).not.toBeNull();
+
+    await new Promise((r) => setTimeout(r, 90));
+
+    expect(expiredCode).toBe('IDLE01');
+    expect(sock.disconnected).toBe(true);
+    expect(
+      sock.sent.some(
+        (m) => m.event === 'room:closed' && (m.payload as { reason?: string })?.reason === 'LOBBY_TIMEOUT',
+      ),
+    ).toBe(true);
+    expect(revoked.length).toBe(1);
+  });
+
+  it('cancels lobbyIdleTimeoutMs once the game starts', async () => {
+    let expired = false;
+    const room = new RoomActor({
+      code: 'PLAY01',
+      maxPlayers: 5,
+      hostNickname: 'Host',
+      lobbyIdleTimeoutMs: 50,
+      onExpired: () => {
+        expired = true;
+      },
+      onSessionRegistered: () => {},
+      onSessionRevoked: () => {},
+    });
+    const hostId = room.players[0]!.id;
+    const joined = room.joinLobby('Guest');
+    expect(joined.ok).toBe(true);
+    if (!joined.ok) return;
+    room.attachSocket(hostId, fakeSocket('h'));
+    room.attachSocket(joined.data!.playerId, fakeSocket('g'));
+    room.setReady(joined.data!.playerId, true);
+    expect(room.startGame(hostId).ok).toBe(true);
+    expect(room.buildRoomView(hostId).lobbyExpiresAt).toBeNull();
+
+    await new Promise((r) => setTimeout(r, 90));
+    expect(expired).toBe(false);
+    expect(room.status).toBe('playing');
+    room.dispose();
   });
 });
