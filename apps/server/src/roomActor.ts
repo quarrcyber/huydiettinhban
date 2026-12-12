@@ -45,9 +45,9 @@ const DEFAULT_ENGINE_OPTIONS: EngineOptions = {
 };
 
 const HOST_TRANSFER_DELAY_MS = 30_000;
-/** Matches the 10-minute device session TTL so a disconnected player can rejoin from the same browser. */
-const SOLO_CLOSE_DELAY_MS = 10 * 60_000;
-const EMPTY_ROOM_TTL_MS = 10 * 60_000;
+/** Wait 3 minutes when <= 1 player remains connected or everyone disconnects before closing the room. */
+const SOLO_CLOSE_DELAY_MS = 3 * 60_000;
+const EMPTY_ROOM_TTL_MS = 3 * 60_000;
 /** Auto-close unstarted lobbies after 15 minutes to prevent spam and resource exhaustion. */
 export const LOBBY_IDLE_TIMEOUT_MS = 15 * 60_000;
 const COMMAND_LRU_LIMIT = 200;

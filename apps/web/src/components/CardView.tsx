@@ -5,6 +5,11 @@ import { ArrowDownToLine, Cat, Crosshair, Eye, Flame, RefreshCw } from 'lucide-r
 import { motion } from 'motion/react';
 import { CARD_BACK_IMAGE, cardImage } from '../lib/cards';
 
+const CAN_HOVER =
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    : true;
+
 interface Props {
   type?: CardType;
   cardId?: string;
@@ -84,7 +89,7 @@ export const CardView = memo(function CardView({
       aria-pressed={selected}
       title={tooltip}
       animate={{ y: selected ? -18 : 0 }}
-      whileHover={disabled ? undefined : { y: selected ? -22 : -8 }}
+      whileHover={disabled || !CAN_HOVER ? undefined : { y: selected ? -22 : -8 }}
       transition={{ type: 'spring', stiffness: 500, damping: 30 }}
     >
       {content}

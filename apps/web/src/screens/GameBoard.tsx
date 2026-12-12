@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, History, Hourglass, Layers, LogOut, Shuffle, Skull, WifiOff } from 'lucide-react';
 import { activeCardTypes, cardDef, isCat, isComboEligible, isFeralCat, type Card, type CardType, type PlayerView } from '@ek/engine';
 import type { RoomView } from '@ek/protocol';
@@ -51,6 +51,15 @@ export function GameBoard({ room }: { room: RoomView }) {
   const [handOrder, setHandOrder] = useState<string[]>([]);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const touchDragRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    active: boolean;
+    overId: string | null;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
   const [step, setStep] = useState<'none' | 'target' | 'name'>('none');
   const [targetId, setTargetId] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
@@ -124,8 +133,20 @@ export function GameBoard({ room }: { room: RoomView }) {
   const targets = game.players.filter((p) => p.id !== game.youId && p.alive && (allowEmptyTarget || p.handCount > 0));
 
   function toggle(id: string) {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
     if (alive) pingActivity();
+  }
+
+  function clearTouchDrag() {
+    const td = touchDragRef.current;
+    if (td?.timer) clearTimeout(td.timer);
+    touchDragRef.current = null;
+    setDragId(null);
+    setDragOverId(null);
   }
 
   async function send(target: string | null, namedType?: CardType) {
@@ -332,21 +353,15 @@ export function GameBoard({ room }: { room: RoomView }) {
           </button>
         </div>
 
-        {game.phase === 'ReactionWindow' && game.pending && game.reaction && (
-          <ReactionBar
-            game={game}
-            alive={alive}
-            nameOf={nameOf}
-            passed={passedFor === `${game.pending.actorId}-${game.reaction.endsAt}`}
-            onPass={async () => {
-              markPassed(`${game.pending!.actorId}-${game.reaction!.endsAt}`);
-              await command('game:pass');
-            }}
-            onNope={async () => {
-              const nope = hand.find((c) => c.type === 'nope');
-              if (nope) await command('game:nope', { cardId: nope.id });
-            }}
-          />
+        {historyLines[0] && (
+          <button
+            type="button"
+            className="latest-event"
+            onClick={() => setShowHistory(true)}
+            aria-label="Xem lịch sử diễn biến"
+          >
+            <History size={14} /> <span>{historyLines[0].text}</span>
+          </button>
         )}
       </section>
 
@@ -356,6 +371,24 @@ export function GameBoard({ room }: { room: RoomView }) {
       </aside>
 
       <section className="hand-area">
+        {game.phase === 'ReactionWindow' && game.pending && game.reaction && (
+          <div className="reaction-dock">
+            <ReactionBar
+              game={game}
+              alive={alive}
+              nameOf={nameOf}
+              passed={passedFor === `${game.pending.actorId}-${game.reaction.endsAt}`}
+              onPass={async () => {
+                markPassed(`${game.pending!.actorId}-${game.reaction!.endsAt}`);
+                await command('game:pass');
+              }}
+              onNope={async () => {
+                const nope = hand.find((c) => c.type === 'nope');
+                if (nope) await command('game:nope', { cardId: nope.id });
+              }}
+            />
+          </div>
+        )}
         {!alive && (
           <div className="spectator">
             <span>
@@ -372,26 +405,29 @@ export function GameBoard({ room }: { room: RoomView }) {
           <span className="action-bar__info">
             {lastSelected ? `${cardName(lastSelected.type)}: ${cardDef(lastSelected.type).description}` : myTurn ? 'Chọn lá để đánh, hoặc bốc bài để kết thúc lượt.' : ''}
           </span>
-          {hand.length > 1 && (
-            <button type="button" className="btn btn--ghost" onClick={shuffleHand} title="Xáo thứ tự bài trên tay">
-              <Shuffle size={16} /> Xáo tay
-            </button>
-          )}
-          {myTurn && (
-            <button type="button" className="btn btn--primary" disabled={!play} onClick={startPlay}>
-              {play ? PLAY_LABEL[play.kind] : selCards.length ? 'Không hợp lệ' : 'Đánh'}
-            </button>
-          )}
-          {selCards.length > 0 && (
-            <button type="button" className="btn btn--ghost" onClick={() => setSelected([])}>
-              Bỏ chọn
-            </button>
-          )}
+          <div className="action-bar__btns">
+            {hand.length > 1 && (
+              <button type="button" className="btn btn--ghost" onClick={shuffleHand} title="Xáo thứ tự bài trên tay">
+                <Shuffle size={16} /> Xáo tay
+              </button>
+            )}
+            {myTurn && (
+              <button type="button" className="btn btn--primary" disabled={!play} onClick={startPlay}>
+                {play ? PLAY_LABEL[play.kind] : selCards.length ? 'Không hợp lệ' : 'Đánh'}
+              </button>
+            )}
+            {selCards.length > 0 && (
+              <button type="button" className="btn btn--ghost" onClick={() => setSelected([])}>
+                Bỏ chọn
+              </button>
+            )}
+          </div>
         </div>
         <div className="hand" role="group" aria-label="Bài trên tay (kéo thả để sắp xếp)">
           {hand.map((c, idx) => (
             <div
               key={c.id}
+              data-hand-id={c.id}
               style={{ zIndex: idx + 1 }}
               className={`hand-slot${selected.includes(c.id) ? ' hand-slot--selected' : ''}${dragId === c.id ? ' hand-slot--dragging' : ''}${dragOverId === c.id && dragId !== c.id ? ' hand-slot--over' : ''}`}
               draggable
@@ -416,6 +452,49 @@ export function GameBoard({ room }: { room: RoomView }) {
                 setDragId(null);
                 setDragOverId(null);
               }}
+              onTouchStart={(e) => {
+                const t = e.touches[0];
+                if (!t) return;
+                clearTouchDrag();
+                const entry = {
+                  id: c.id,
+                  startX: t.clientX,
+                  startY: t.clientY,
+                  active: false,
+                  overId: null as string | null,
+                  timer: setTimeout(() => {
+                    entry.active = true;
+                    setDragId(c.id);
+                    navigator.vibrate?.(15);
+                  }, 220),
+                };
+                touchDragRef.current = entry;
+              }}
+              onTouchMove={(e) => {
+                const td = touchDragRef.current;
+                const t = e.touches[0];
+                if (!td || !t) return;
+                if (!td.active) {
+                  // Finger moved before hold threshold -> let native horizontal scroll take over.
+                  if (Math.hypot(t.clientX - td.startX, t.clientY - td.startY) > 10) {
+                    clearTouchDrag();
+                  }
+                  return;
+                }
+                const el = document.elementFromPoint(t.clientX, t.clientY)?.closest<HTMLElement>('[data-hand-id]');
+                const over = el?.dataset.handId ?? null;
+                td.overId = over;
+                if (over !== dragOverId) setDragOverId(over);
+              }}
+              onTouchEnd={() => {
+                const td = touchDragRef.current;
+                if (td?.active) {
+                  suppressClickRef.current = true;
+                  if (td.overId && td.overId !== td.id) reorderHand(td.id, td.overId);
+                }
+                clearTouchDrag();
+              }}
+              onTouchCancel={clearTouchDrag}
             >
               <CardView type={c.type} cardId={c.id} selected={selected.includes(c.id)} onClick={() => toggle(c.id)} />
             </div>
@@ -750,6 +829,8 @@ function AlterFutureModal({
   const [list, setList] = useState<Card[]>(() => cards);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [pickId, setPickId] = useState<string | null>(null);
+  const touchRef = useRef<{ id: string; startX: number; startY: number; moved: boolean; overId: string | null } | null>(null);
 
   function reorder(fromId: string, toId: string) {
     if (fromId === toId) return;
@@ -765,19 +846,44 @@ function AlterFutureModal({
     });
   }
 
+  function swapOrPick(id: string) {
+    if (!pickId) {
+      setPickId(id);
+    } else if (pickId === id) {
+      setPickId(null);
+    } else {
+      setList((prev) => {
+        const a = prev.findIndex((c) => c.id === pickId);
+        const b = prev.findIndex((c) => c.id === id);
+        if (a === -1 || b === -1) return prev;
+        const next = prev.slice();
+        const tmp = next[a]!;
+        next[a] = next[b]!;
+        next[b] = tmp;
+        return next;
+      });
+      setPickId(null);
+    }
+  }
+
   return (
     <Modal title="Thay Đổi Tương Lai — sắp xếp 3 lá trên cùng">
       <Countdown endsAt={endsAt} />
       <p className="muted center" style={{ margin: 0, fontSize: '0.85rem' }}>
-        Kéo thả lá bài để đổi thứ tự (#1 sẽ là lá trên cùng)
+        Kéo thả hoặc chạm 2 lá để đổi thứ tự (#1 sẽ là lá trên cùng)
       </p>
       <div className="alter-list">
         {list.map((c, idx) => (
           <div
             key={c.id}
-            className={`alter-slot${dragId === c.id ? ' alter-slot--dragging' : ''}${dragOverId === c.id && dragId !== c.id ? ' alter-slot--over' : ''}`}
+            data-alter-id={c.id}
+            className={`alter-slot${dragId === c.id ? ' alter-slot--dragging' : ''}${
+              (dragOverId === c.id && dragId !== c.id) || pickId === c.id ? ' alter-slot--over' : ''
+            }`}
             draggable
+            onClick={() => swapOrPick(c.id)}
             onDragStart={(e) => {
+              setPickId(null);
               setDragId(c.id);
               e.dataTransfer.effectAllowed = 'move';
               e.dataTransfer.setData('text/plain', c.id);
@@ -798,6 +904,42 @@ function AlterFutureModal({
               setDragOverId(null);
             }}
             onDragEnd={() => {
+              setDragId(null);
+              setDragOverId(null);
+            }}
+            onTouchStart={(e) => {
+              const t = e.touches[0];
+              if (!t) return;
+              touchRef.current = { id: c.id, startX: t.clientX, startY: t.clientY, moved: false, overId: null };
+            }}
+            onTouchMove={(e) => {
+              const td = touchRef.current;
+              const t = e.touches[0];
+              if (!td || !t) return;
+              if (!td.moved && Math.hypot(t.clientX - td.startX, t.clientY - td.startY) > 8) {
+                td.moved = true;
+                setPickId(null);
+                setDragId(td.id);
+              }
+              if (td.moved) {
+                const el = document.elementFromPoint(t.clientX, t.clientY)?.closest<HTMLElement>('[data-alter-id]');
+                const over = el?.dataset.alterId ?? null;
+                td.overId = over;
+                if (over !== dragOverId) setDragOverId(over);
+              }
+            }}
+            onTouchEnd={(e) => {
+              const td = touchRef.current;
+              touchRef.current = null;
+              if (td?.moved) {
+                e.preventDefault();
+                if (td.overId && td.overId !== td.id) reorder(td.id, td.overId);
+              }
+              setDragId(null);
+              setDragOverId(null);
+            }}
+            onTouchCancel={() => {
+              touchRef.current = null;
               setDragId(null);
               setDragOverId(null);
             }}
