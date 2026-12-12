@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BookOpen, Check, Copy, Crown, Link2, LogOut, Play, Share2, UserX, Wifi, WifiOff } from 'lucide-react';
 import type { RoomView } from '@ek/protocol';
+import { PlayerAvatar } from '../components/AvatarPicker';
 import { Modal } from '../components/ui';
 import { preloadDeckImages } from '../lib/cards';
 import { clearSession } from '../lib/session';
@@ -182,7 +183,7 @@ export function Lobby({ room }: { room: RoomView }) {
         <ul className="player-list">
           {room.players.map((p) => (
             <li key={p.id} className={`player-row${p.id === room.youId ? ' player-row--me' : ''}`}>
-              <span className="avatar">{p.nickname.slice(0, 1).toUpperCase()}</span>
+              <PlayerAvatar avatar={p.avatar} nickname={p.nickname} />
               <span className="player-row__name">
                 {p.nickname}
                 {p.id === room.youId && <span className="muted"> (bạn)</span>}

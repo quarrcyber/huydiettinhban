@@ -40,8 +40,12 @@ async function request<T>(method: 'GET' | 'POST', url: string, body?: unknown): 
 }
 
 export const api = {
-  createRoom: (nickname: string) => request<CreateRoomResponse>('POST', '/api/rooms', { nickname }),
+  createRoom: (nickname: string, avatar?: string) =>
+    request<CreateRoomResponse>('POST', '/api/rooms', { nickname, ...(avatar ? { avatar } : {}) }),
   checkRoom: (code: string) => request<RoomCheckResponse>('GET', `/api/rooms/${encodeURIComponent(code)}`),
-  joinRoom: (code: string, nickname: string) =>
-    request<JoinRoomResponse>('POST', `/api/rooms/${encodeURIComponent(code)}/join`, { nickname }),
+  joinRoom: (code: string, nickname: string, avatar?: string) =>
+    request<JoinRoomResponse>('POST', `/api/rooms/${encodeURIComponent(code)}/join`, {
+      nickname,
+      ...(avatar ? { avatar } : {}),
+    }),
 };

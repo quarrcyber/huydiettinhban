@@ -44,6 +44,7 @@ export type Phase = 'AwaitingAction' | 'ReactionWindow' | 'AwaitingInput' | 'Gam
 export interface PlayerState {
   id: string;
   nickname: string;
+  avatar?: string | null;
   seat: number;
   hand: Card[];
   alive: boolean;
@@ -192,6 +193,7 @@ export interface PlayerView {
   players: Array<{
     id: string;
     nickname: string;
+    avatar?: string | null;
     seat: number;
     alive: boolean;
     handCount: number;

@@ -103,7 +103,7 @@ export async function createServer(opts?: { publicOrigin?: string; corsOrigin?: 
         message: parsed.error.issues[0]?.message ?? 'Dữ liệu không hợp lệ.',
       });
     }
-    const created = rooms.createRoom(parsed.data.nickname, parsed.data.maxPlayers, publicOrigin);
+    const created = rooms.createRoom(parsed.data.nickname, parsed.data.maxPlayers, publicOrigin, parsed.data.avatar);
     return reply.code(201).send(created);
   });
 
@@ -132,7 +132,7 @@ export async function createServer(opts?: { publicOrigin?: string; corsOrigin?: 
     if (!room) {
       return reply.code(404).send({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Phòng không tồn tại.' });
     }
-    const result = await room.enqueue(() => room.joinLobby(bodyParsed.data.nickname));
+    const result = await room.enqueue(() => room.joinLobby(bodyParsed.data.nickname, bodyParsed.data.avatar));
     if (!result.ok) {
       const status = result.code === 'NICKNAME_TAKEN' ? 409 : 400;
       return reply.code(status).send(result);

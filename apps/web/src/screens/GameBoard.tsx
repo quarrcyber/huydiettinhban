@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, History, Hourglass, Layers, LogOut, Shuffle, Skull, WifiOff } from 'lucide-react';
 import { activeCardTypes, cardDef, isCat, isComboEligible, isFeralCat, type Card, type CardType, type PlayerView } from '@ek/engine';
 import type { RoomView } from '@ek/protocol';
+import { PlayerAvatar } from '../components/AvatarPicker';
 import { CardView } from '../components/CardView';
 import { Modal } from '../components/ui';
 import { cardName, formatPlayedLabel } from '../lib/cards';
@@ -674,6 +675,10 @@ function latestDiscardGroup(game: PlayerView): Card[] {
       const card = byId.get(h.payload.cardId);
       if (card) return [card];
     }
+    if (h.type === 'player:eliminated' && typeof h.payload.bombCardId === 'string') {
+      const bomb = byId.get(h.payload.bombCardId);
+      if (bomb) return [bomb];
+    }
   }
   return [game.discard[game.discard.length - 1]!];
 }
@@ -692,7 +697,11 @@ function Seat({ p, game }: { p: PlayerView['players'][number]; game: PlayerView 
   const waiting = game.awaiting?.playerId === p.id;
   return (
     <div className={`seat${isTurn ? ' seat--turn' : ''}${p.alive ? '' : ' seat--out'}`}>
-      <span className="avatar">{p.alive ? p.nickname.slice(0, 1).toUpperCase() : <Skull size={18} />}</span>
+      {p.alive ? (
+        <PlayerAvatar avatar={p.avatar} nickname={p.nickname} />
+      ) : (
+        <span className="avatar"><Skull size={18} /></span>
+      )}
       <span className="seat__name">{p.nickname}</span>
       <span className="seat__meta">
         <Layers size={13} aria-hidden="true" /> {p.handCount}

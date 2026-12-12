@@ -17,7 +17,7 @@ export interface SetupInput {
   /** Active editions/expansions (defaults to ['original']). */
   editions?: EditionId[];
   /** Seat order defines turn order (clockwise, increasing seat). */
-  players: Array<{ id: string; nickname: string; seat: number }>;
+  players: Array<{ id: string; nickname: string; avatar?: string | null; seat: number }>;
   /** Optional host-selected first player (§3.7); defaults to uniform random. */
   firstPlayerId?: string;
 }
@@ -106,6 +106,7 @@ export function setupGame(input: SetupInput, ctx: EngineCtx): SetupResult {
   const players: PlayerState[] = input.players.map((p) => ({
     id: p.id,
     nickname: p.nickname,
+    avatar: p.avatar ?? null,
     seat: p.seat,
     hand: [],
     alive: true,

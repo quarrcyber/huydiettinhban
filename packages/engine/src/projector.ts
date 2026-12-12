@@ -24,6 +24,7 @@ export function projectState(state: GameState, playerId: string): PlayerView {
     players: state.players.map((p) => ({
       id: p.id,
       nickname: p.nickname,
+      avatar: p.avatar ?? null,
       seat: p.seat,
       alive: p.alive,
       handCount: p.hand.length,

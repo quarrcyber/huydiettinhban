@@ -27,6 +27,7 @@ export interface SocketSender {
 export interface RoomPlayer {
   id: string;
   nickname: string;
+  avatar: string | null;
   seat: number;
   isReady: boolean;
   isConnected: boolean;
@@ -34,6 +35,8 @@ export interface RoomPlayer {
   joinedAt: number;
   tokenHash: string;
   socket: SocketSender | null;
+  /** Clears custom uploaded avatar from memory if player stays disconnected past 10 minutes. */
+  avatarExpireTimer?: ReturnType<typeof setTimeout> | null;
   /** LRU of last 200 commandIds -> cached AckResponse (M3 §4.1). */
   recentCommands: Map<string, AckResponse>;
 }
@@ -50,6 +53,7 @@ const SOLO_CLOSE_DELAY_MS = 3 * 60_000;
 const EMPTY_ROOM_TTL_MS = 3 * 60_000;
 /** Auto-close unstarted lobbies after 15 minutes to prevent spam and resource exhaustion. */
 export const LOBBY_IDLE_TIMEOUT_MS = 15 * 60_000;
+const CUSTOM_AVATAR_TTL_MS = 10 * 60_000;
 const COMMAND_LRU_LIMIT = 200;
 
 export class RoomActor {
@@ -84,6 +88,7 @@ export class RoomActor {
     code: string;
     maxPlayers: number;
     hostNickname?: string;
+    hostAvatar?: string | null;
     restored?: PersistedRoomData;
     onExpired: (code: string) => void;
     onSessionRegistered: (tokenHash: string, roomCode: string, playerId: string) => void;
@@ -115,6 +120,7 @@ export class RoomActor {
         this.players.push({
           id: p.id,
           nickname: p.nickname,
+          avatar: null,
           seat: p.seat,
           isReady: p.isReady,
           isConnected: false,
@@ -142,6 +148,7 @@ export class RoomActor {
     const hostPlayer: RoomPlayer = {
       id: hostId,
       nickname: (opts.hostNickname ?? 'Host').trim(),
+      avatar: opts.hostAvatar ?? null,
       seat: 0,
       isReady: true,
       isConnected: false,
@@ -246,7 +253,7 @@ export class RoomActor {
     return maxPlayersForEditions(this.editions);
   }
 
-  joinLobby(nickname: string): AckResponse<{ playerId: string; sessionToken: string; room: RoomView }> {
+  joinLobby(nickname: string, avatar?: string | null): AckResponse<{ playerId: string; sessionToken: string; room: RoomView }> {
     if (this.players.length >= this.effectiveMaxPlayers()) {
       return { ok: false, code: 'ROOM_FULL', message: 'Phòng đã đầy.' };
     }
@@ -267,6 +274,7 @@ export class RoomActor {
     const newPlayer: RoomPlayer = {
       id: playerId,
       nickname: clean,
+      avatar: avatar ?? null,
       seat: this.nextSeat(),
       isReady: false,
       isConnected: false,
@@ -298,6 +306,10 @@ export class RoomActor {
 
     player.socket = socket;
     player.isConnected = true;
+    if (player.avatarExpireTimer) {
+      clearTimeout(player.avatarExpireTimer);
+      player.avatarExpireTimer = null;
+    }
     this.onSessionTouched?.(player.tokenHash);
     this.clearEmptyTimer();
     if (this.connectedCount() >= 2) {
@@ -324,6 +336,21 @@ export class RoomActor {
     player.isConnected = false;
     // Grant a full 10-minute session window starting from the moment of disconnect.
     this.onSessionTouched?.(player.tokenHash);
+    // Automatically purge custom uploaded avatar from memory if disconnected > 10 minutes.
+    if (player.avatar?.startsWith('data:')) {
+      if (player.avatarExpireTimer) clearTimeout(player.avatarExpireTimer);
+      player.avatarExpireTimer = setTimeout(() => {
+        void this.enqueue(() => {
+          player.avatarExpireTimer = null;
+          if (!player.isConnected && player.avatar?.startsWith('data:')) {
+            player.avatar = null;
+            const gp = this.game?.players.find((x) => x.id === player.id);
+            if (gp) gp.avatar = null;
+            this.broadcastRoomState();
+          }
+        });
+      }, CUSTOM_AVATAR_TTL_MS);
+    }
 
     if (this.game) {
       this.game = setConnected(this.game, playerId, false);
@@ -545,7 +572,7 @@ export class RoomActor {
         players: this.players
           .slice()
           .sort((a, b) => a.seat - b.seat)
-          .map((p) => ({ id: p.id, nickname: p.nickname, seat: p.seat })),
+          .map((p) => ({ id: p.id, nickname: p.nickname, avatar: p.avatar, seat: p.seat })),
         firstPlayerId: this.firstPlayerId ?? undefined,
       },
       this.makeCtx(),
@@ -723,6 +750,7 @@ export class RoomActor {
       .map((p) => ({
         id: p.id,
         nickname: p.nickname,
+        avatar: p.avatar,
         seat: p.seat,
         isHost: p.id === this.hostPlayerId,
         isReady: p.isReady,
@@ -864,6 +892,11 @@ export class RoomActor {
     this.clearEmptyTimer();
     this.clearLobbyIdleTimer();
     for (const p of this.players) {
+      if (p.avatarExpireTimer) {
+        clearTimeout(p.avatarExpireTimer);
+        p.avatarExpireTimer = null;
+      }
+      p.avatar = null;
       this.onSessionRevoked(p.tokenHash);
       p.socket?.disconnect('ROOM_CLOSED');
     }

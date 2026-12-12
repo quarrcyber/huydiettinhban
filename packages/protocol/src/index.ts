@@ -48,14 +48,29 @@ export const CardTypeSchema = z.enum([
 // REST API schemas
 // ---------------------------------------------------------------------------
 
+const PRESET_AVATAR_RE = /^\/assets\/avatars\/avatar-(0[1-9]|1[0-5])\.webp$/;
+const DATA_IMAGE_RE = /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/;
+
+/**
+ * Ephemeral session-scoped avatar: either one of the 6 bundled presets or a client-resized
+ * data URL (<= 24 KB base64, ~18 KB binary). Never persisted to disk; cleared automatically
+ * when the player leaves, the room closes, or the 10-minute disconnect session expires.
+ */
+export const AvatarSchema = z
+  .string()
+  .max(24_000, 'Ảnh đại diện quá lớn.')
+  .refine((v) => PRESET_AVATAR_RE.test(v) || DATA_IMAGE_RE.test(v), 'Định dạng ảnh đại diện không hợp lệ.');
+
 export const CreateRoomBodySchema = z.object({
   nickname: NicknameSchema,
+  avatar: AvatarSchema.optional(),
   maxPlayers: z.number().int().min(2).max(10).optional().default(9),
 });
 export type CreateRoomBody = z.infer<typeof CreateRoomBodySchema>;
 
 export const JoinRoomBodySchema = z.object({
   nickname: NicknameSchema,
+  avatar: AvatarSchema.optional(),
 });
 export type JoinRoomBody = z.infer<typeof JoinRoomBodySchema>;
 
@@ -68,6 +83,7 @@ export type EditionId = z.infer<typeof EditionIdSchema>;
 export interface LobbyPlayerView {
   id: string;
   nickname: string;
+  avatar?: string | null;
   seat: number;
   isHost: boolean;
   isReady: boolean;

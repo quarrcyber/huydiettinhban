@@ -20,12 +20,13 @@ export class RoomManager {
     this.persistence = persistence;
   }
 
-  createRoom(nickname: string, maxPlayers: number, publicOrigin: string): CreateRoomResponse {
+  createRoom(nickname: string, maxPlayers: number, publicOrigin: string, avatar?: string): CreateRoomResponse {
     const code = generateRoomCode((c) => this.rooms.has(c));
     const room = new RoomActor({
       code,
       maxPlayers,
       hostNickname: nickname,
+      hostAvatar: avatar ?? null,
       persistence: this.persistence,
       onExpired: (expiredCode) => {
         this.rooms.delete(expiredCode);

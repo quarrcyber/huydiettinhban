@@ -1,12 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Bomb, LogIn, Plus, RotateCcw } from 'lucide-react';
+import { LogIn, Plus, RotateCcw } from 'lucide-react';
+import { AvatarPicker } from '../components/AvatarPicker';
 import { api, ApiError } from '../lib/api';
+import { loadSavedAvatar, saveAvatar } from '../lib/avatar';
 import { clearSession, loadActiveRoomCode, loadNickname, saveNickname, saveSession } from '../lib/session';
 import { useGame } from '../store';
 
 export function Home() {
   const navigate = useGame((s) => s.navigate);
   const [nickname, setNickname] = useState(loadNickname);
+  const [avatar, setAvatar] = useState(loadSavedAvatar);
   const [code, setCode] = useState('');
   const [rejoinCode, setRejoinCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,7 +40,8 @@ export function Home() {
     setError(null);
     try {
       saveNickname(nickname);
-      const res = await api.createRoom(nickname.trim());
+      saveAvatar(avatar);
+      const res = await api.createRoom(nickname.trim(), avatar);
       saveSession(res.roomCode, { playerId: res.playerId, sessionToken: res.sessionToken });
       try {
         await navigator.clipboard.writeText(res.joinUrl.replace(/^https?:\/\/[^/]+/, window.location.origin));
@@ -58,20 +62,27 @@ export function Home() {
     const c = code.trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(c)) return setError('Mã phòng gồm 6 ký tự.');
     if (nickname.trim()) saveNickname(nickname);
+    saveAvatar(avatar);
     navigate(`/${c}`);
+  }
+
+  function handleAvatarChange(next: string) {
+    setAvatar(next);
+    saveAvatar(next);
   }
 
   return (
     <main className="home">
       <section className="home__hero">
-        <Bomb className="home__logo" aria-hidden="true" />
+        <img className="home__logo" src="/assets/ui/mini-logo.webp" alt="Exploding Kittens Online" draggable={false} />
         <h1>
           Exploding Kittens <span>Online</span>
         </h1>
         <p>Không cần tài khoản, chỉ cần một cái tên</p>
       </section>
 
-      <section className="panel home__panel">
+      <div className="home__grid">
+        <section className="panel home__panel">
         {rejoinCode && (
           <button
             type="button"
@@ -118,6 +129,11 @@ export function Home() {
 
         {error && <p className="form-error">{error}</p>}
       </section>
+
+        <section className="panel home__avatar-panel">
+          <AvatarPicker value={avatar} nickname={nickname} onChange={handleAvatarChange} />
+        </section>
+      </div>
     </main>
   );
 }

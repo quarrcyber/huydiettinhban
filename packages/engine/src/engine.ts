@@ -153,12 +153,18 @@ export function eliminate(
   ctx: EngineCtx,
   events: DomainEvent[],
   reason: 'kitten' | 'imploding' | 'left' | 'afk',
+  fatalBomb?: Card,
+  removeDeckBomb = false,
 ): void {
   player.alive = false;
   player.turnsRemaining = 0;
   const discarded = player.hand.slice();
   for (const card of discarded) state.discard.push(card);
   player.hand.length = 0;
+  // Place the fatal bomb face-up on top of the discard pile so everyone sees what killed the player.
+  if (fatalBomb) {
+    state.discard.push(fatalBomb);
+  }
   state.eliminatedOrder.push(player.id);
 
   // Resolve any pending input owned by the leaving/eliminated player.
@@ -190,7 +196,7 @@ export function eliminate(
   }
 
   // Remove 1 bomb from the deck (prefer Exploding Kitten, fallback Imploding Kitten) to keep bombs === alive - 1.
-  if ((reason === 'left' || reason === 'afk') && !kittenAlreadyRemoved) {
+  if (((reason === 'left' || reason === 'afk') && !kittenAlreadyRemoved) || removeDeckBomb) {
     let bombIdx = state.deck.findIndex((c) => c.type === 'exploding_kitten');
     if (bombIdx === -1) bombIdx = state.deck.findIndex((c) => c.type === 'imploding_kitten');
     if (bombIdx !== -1) {
@@ -203,7 +209,12 @@ export function eliminate(
     state,
     events,
     'player:eliminated',
-    { playerId: player.id, reason, discardedCount: discarded.length },
+    {
+      playerId: player.id,
+      reason,
+      discardedCount: discarded.length,
+      ...(fatalBomb ? { bombCardId: fatalBomb.id, bombCardType: fatalBomb.type } : {}),
+    },
     { now: ctx.now },
   );
   if (alivePlayers(state).length <= 1) {
@@ -622,8 +633,7 @@ function drawForPlayer(
     if (card.faceUp) {
       // Face-up Imploding Kitten: explodes immediately, ignores Defuse and cannot be Noped.
       emit(state, events, 'imploding:exploded', { playerId: actor.id }, { now: ctx.now });
-      state.deadKittens.push(card);
-      eliminate(state, actor, ctx, events, 'imploding');
+      eliminate(state, actor, ctx, events, 'imploding', card);
       return;
     }
     // Face-down Imploding Kitten: publicly revealed, re-inserted face-up without spending Defuse.
@@ -646,8 +656,7 @@ function drawForPlayer(
     emit(state, events, 'kitten:drawn', { playerId: actor.id }, { now: ctx.now });
     const defuseIdx = actor.hand.findIndex((c) => c.type === 'defuse');
     if (defuseIdx === -1) {
-      state.deadKittens.push(card);
-      eliminate(state, actor, ctx, events, 'kitten');
+      eliminate(state, actor, ctx, events, 'kitten', card);
       return;
     }
     const defuse = actor.hand[defuseIdx]!;
@@ -935,10 +944,32 @@ function handleChooseDiscard(
 
   const [card] = state.discard.splice(idx, 1);
   if (!card) throw new RuleError('CARD_NOT_IN_DISCARD', 'Lá này không có trong chồng bỏ.');
-  actor.hand.push(card);
 
   state.awaiting = null;
   state.inputEndsAt = null;
+
+  // Taking a bomb from the discard pile explodes immediately (prepared for future Streaking Kitten override).
+  if (card.type === 'exploding_kitten' || card.type === 'imploding_kitten') {
+    emit(
+      state,
+      events,
+      'discard:taken',
+      { playerId: actor.id, cardId: card.id, cardType: card.type },
+      { now: ctx.now },
+    );
+    eliminate(
+      state,
+      actor,
+      ctx,
+      events,
+      card.type === 'imploding_kitten' ? 'imploding' : 'kitten',
+      card,
+      true,
+    );
+    return;
+  }
+
+  actor.hand.push(card);
   state.phase = 'AwaitingAction';
   state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
 
@@ -1120,7 +1151,9 @@ function autoAnswer(state: GameState, ctx: EngineCtx, events: DomainEvent[]): vo
   }
 
   const playedSet = new Set(awaiting.playedCardIds);
-  const eligible = state.discard.filter((c) => !playedSet.has(c.id));
+  const allEligible = state.discard.filter((c) => !playedSet.has(c.id));
+  const safeEligible = allEligible.filter((c) => c.type !== 'exploding_kitten' && c.type !== 'imploding_kitten');
+  const eligible = safeEligible.length > 0 ? safeEligible : allEligible;
   if (eligible.length > 0) {
     const card = eligible[ctx.rng.int(eligible.length)]!;
     handleChooseDiscard(

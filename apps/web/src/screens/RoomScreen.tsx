@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, Loader2, LogIn, RefreshCw } from 'lucide-react';
+import { AvatarPicker } from '../components/AvatarPicker';
 import { api, ApiError } from '../lib/api';
+import { loadSavedAvatar, saveAvatar } from '../lib/avatar';
 import { loadNickname, loadSession, saveNickname, saveSession } from '../lib/session';
 import { useGame } from '../store';
 import { GameBoard } from './GameBoard';
@@ -116,6 +118,7 @@ export function RoomScreen({ code }: { code: string }) {
 
 function JoinForm({ code, matchActive, onJoined }: { code: string; matchActive: boolean; onJoined: () => void }) {
   const [nickname, setNickname] = useState(loadNickname);
+  const [avatar, setAvatar] = useState(loadSavedAvatar);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [suggestion, setSuggestion] = useState<string | null>(null);
@@ -128,7 +131,8 @@ function JoinForm({ code, matchActive, onJoined }: { code: string; matchActive: 
     setError(null);
     setSuggestion(null);
     try {
-      const res = await api.joinRoom(code, name);
+      saveAvatar(avatar);
+      const res = await api.joinRoom(code, name, avatar);
       saveNickname(name);
       saveSession(code, { playerId: res.playerId, sessionToken: res.sessionToken });
       onJoined();
@@ -144,34 +148,47 @@ function JoinForm({ code, matchActive, onJoined }: { code: string; matchActive: 
 
   return (
     <Centered>
-      <form className="panel join-form" onSubmit={submit}>
-        <h1>
-          Vào phòng <span className="code-chip">{code}</span>
-        </h1>
-        {matchActive && (
-          <p className="note">Phòng đang trong trận — bạn sẽ vào phòng chờ và tham gia ngay ván tiếp theo.</p>
-        )}
-        <label className="field">
-          <span>Tên hiển thị</span>
-          <input value={nickname} onChange={(e) => setNickname(e.target.value)} maxLength={20} autoFocus />
-        </label>
-        <button type="submit" className="btn btn--primary btn--block" disabled={busy}>
-          <LogIn size={20} /> Vào phòng
-        </button>
-        {error && <p className="form-error">{error}</p>}
-        {suggestion && (
-          <button
-            type="button"
-            className="btn btn--ghost btn--block"
-            onClick={() => {
-              setNickname(suggestion);
-              void submit(undefined, suggestion);
-            }}
-          >
-            Dùng tên “{suggestion}”
+      <div className="home__grid">
+        <form className="panel join-form" onSubmit={submit}>
+          <h1>
+            Vào phòng <span className="code-chip">{code}</span>
+          </h1>
+          {matchActive && (
+            <p className="note">Phòng đang trong trận — bạn sẽ vào phòng chờ và tham gia ngay ván tiếp theo.</p>
+          )}
+          <label className="field">
+            <span>Tên hiển thị</span>
+            <input value={nickname} onChange={(e) => setNickname(e.target.value)} maxLength={20} autoFocus />
+          </label>
+          <button type="submit" className="btn btn--primary btn--block" disabled={busy}>
+            <LogIn size={20} /> Vào phòng
           </button>
-        )}
-      </form>
+          {error && <p className="form-error">{error}</p>}
+          {suggestion && (
+            <button
+              type="button"
+              className="btn btn--ghost btn--block"
+              onClick={() => {
+                setNickname(suggestion);
+                void submit(undefined, suggestion);
+              }}
+            >
+              Dùng tên “{suggestion}”
+            </button>
+          )}
+        </form>
+
+        <section className="panel home__avatar-panel">
+          <AvatarPicker
+            value={avatar}
+            nickname={nickname}
+            onChange={(next) => {
+              setAvatar(next);
+              saveAvatar(next);
+            }}
+          />
+        </section>
+      </div>
     </Centered>
   );
 }
