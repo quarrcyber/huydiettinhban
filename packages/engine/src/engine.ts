@@ -158,17 +158,23 @@ export function eliminate(
 ): void {
   player.alive = false;
   player.turnsRemaining = 0;
+  player.blind = false;
   const discarded = player.hand.slice();
-  for (const card of discarded) state.discard.push(card);
+  const heldBombInHand = discarded.some((c) => c.type === 'exploding_kitten');
+  for (const card of discarded) {
+    delete card.marked;
+    state.discard.push(card);
+  }
   player.hand.length = 0;
   // Place the fatal bomb face-up on top of the discard pile so everyone sees what killed the player.
   if (fatalBomb) {
+    delete fatalBomb.marked;
     state.discard.push(fatalBomb);
   }
   state.eliminatedOrder.push(player.id);
 
   // Resolve any pending input owned by the leaving/eliminated player.
-  let kittenAlreadyRemoved = reason === 'kitten' || reason === 'imploding';
+  let kittenAlreadyRemoved = reason === 'kitten' || reason === 'imploding' || heldBombInHand;
   if (state.awaiting && state.awaiting.playerId === player.id) {
     if (state.awaiting.kind === 'defuse_place' || state.awaiting.kind === 'imploding_place') {
       state.deadKittens.push(state.awaiting.kitten);
@@ -177,6 +183,13 @@ export function eliminate(
       emit(state, events, 'effect:fizzled', { actorId: state.awaiting.requesterId, kind: 'favor' }, { now: ctx.now });
     } else if (state.awaiting.kind === 'pair_pick') {
       emit(state, events, 'effect:fizzled', { actorId: player.id, kind: 'pair' }, { now: ctx.now });
+    } else if (state.awaiting.kind === 'mark_pick') {
+      emit(state, events, 'effect:fizzled', { actorId: player.id, kind: 'mark' }, { now: ctx.now });
+    } else if (state.awaiting.kind === 'garbage_pick') {
+      if (state.awaiting.pickedCards.length > 0) {
+        state.deck = ctx.rng.shuffle([...state.deck, ...state.awaiting.pickedCards]);
+      }
+      emit(state, events, 'effect:fizzled', { actorId: player.id, kind: 'garbage_collection' }, { now: ctx.now });
     } else if (state.awaiting.kind === 'triple_give') {
       emit(state, events, 'effect:fizzled', { actorId: state.awaiting.requesterId, kind: 'triple' }, { now: ctx.now });
     } else if (state.awaiting.kind === 'shuffle_deck') {
@@ -189,8 +202,17 @@ export function eliminate(
     }
     state.awaiting = null;
     state.inputEndsAt = null;
-  } else if (state.awaiting?.kind === 'pair_pick' && state.awaiting.targetId === player.id) {
-    emit(state, events, 'effect:fizzled', { actorId: state.awaiting.playerId, kind: 'pair' }, { now: ctx.now });
+  } else if (
+    (state.awaiting?.kind === 'pair_pick' || state.awaiting?.kind === 'mark_pick') &&
+    state.awaiting.targetId === player.id
+  ) {
+    emit(
+      state,
+      events,
+      'effect:fizzled',
+      { actorId: state.awaiting.playerId, kind: state.awaiting.kind === 'mark_pick' ? 'mark' : 'pair' },
+      { now: ctx.now },
+    );
     state.awaiting = null;
     state.inputEndsAt = null;
   }
@@ -325,6 +347,7 @@ function resolvePending(state: GameState, ctx: EngineCtx, events: DomainEvent[])
       },
       consumeTurn: (player) => consumeTurn(state, player, ctx, events),
       drawFromBottom: (player) => drawForPlayer(state, player, ctx, events, true),
+      afterTransfer: (from, to, card) => checkPostTransferBomb(state, from, to, card, ctx, events),
     });
     if (outcome === 'handled') return;
   }
@@ -391,6 +414,9 @@ function dispatch(state: GameState, cmd: Command, ctx: EngineCtx, events: Domain
       return;
     case 'CHOOSE_DISCARD':
       handleChooseDiscard(state, cmd, ctx, events);
+      return;
+    case 'GARBAGE_GIVE':
+      handleGarbageGive(state, cmd, ctx, events);
       return;
     case 'PLAYER_LEFT':
       handlePlayerLeft(state, cmd, ctx, events);
@@ -464,6 +490,24 @@ function buildEffect(cards: Card[], cmd: PlayCommand): Effect {
       case 'targeted_attack':
         if (!cmd.targetId) throw new RuleError('TARGET_REQUIRED', 'Tấn Công Chỉ Định cần chọn người chơi.');
         return { kind: 'targeted_attack', targetId: cmd.targetId };
+      case 'super_skip':
+        return { kind: 'super_skip' };
+      case 'see_the_future_5x':
+        return { kind: 'see_the_future_5x' };
+      case 'alter_the_future_5x':
+        return { kind: 'alter_the_future_5x' };
+      case 'swap_top_and_bottom':
+        return { kind: 'swap_top_and_bottom' };
+      case 'garbage_collection':
+        return { kind: 'garbage_collection' };
+      case 'catomic_bomb':
+        return { kind: 'catomic_bomb' };
+      case 'mark':
+        if (!cmd.targetId) throw new RuleError('TARGET_REQUIRED', 'Đánh Dấu cần chọn người chơi.');
+        return { kind: 'mark', targetId: cmd.targetId };
+      case 'curse_of_the_cat_butt':
+        if (!cmd.targetId) throw new RuleError('TARGET_REQUIRED', 'Lời Nguyền Mông Mèo cần chọn người chơi.');
+        return { kind: 'curse_of_the_cat_butt', targetId: cmd.targetId };
       default:
         throw new RuleError('CARD_NOT_PLAYABLE_ALONE', 'Lá này không đánh lẻ được.');
     }
@@ -516,13 +560,59 @@ function handlePlayCards(
     cards.push(card);
   }
 
+  // Curse of the Cat Butt: blind player plays 1 face-down card blindly.
+  if (actor.blind) {
+    if (cards.length !== 1) {
+      throw new RuleError('BLIND_SINGLE_ONLY', 'Đang bị mù chỉ có thể đánh từng lá một.');
+    }
+    const card = cards[0]!;
+    if (!cardDef(card.type).playableAlone) {
+      removeCard(actor.hand, card.id);
+      delete card.marked;
+      if (card.type === 'exploding_kitten') {
+        emit(state, events, 'blind:wasted', { actorId: actor.id, cardType: card.type }, { now: ctx.now });
+        triggerExplodingKitten(state, actor, card, ctx, events, { fromDraw: false, removeDeckBomb: false });
+        return;
+      }
+      state.discard.push(card);
+      emit(state, events, 'blind:wasted', { actorId: actor.id, cardType: card.type }, { now: ctx.now });
+      if (card.type === 'streaking_kitten') {
+        checkUnprotectedHeldBomb(state, actor, ctx, events);
+      }
+      return;
+    }
+    const needsTargetCard =
+      card.type === 'favor' ||
+      card.type === 'targeted_attack' ||
+      card.type === 'mark' ||
+      card.type === 'curse_of_the_cat_butt';
+    if (needsTargetCard && !cmd.targetId) {
+      const requireCards = card.type === 'favor' || card.type === 'mark';
+      const candidates = state.players.filter(
+        (p) => p.id !== actor.id && p.alive && (!requireCards || p.hand.length > 0),
+      );
+      if (candidates.length === 0) {
+        removeCard(actor.hand, card.id);
+        delete card.marked;
+        state.discard.push(card);
+        emit(state, events, 'blind:wasted', { actorId: actor.id, cardType: card.type }, { now: ctx.now });
+        return;
+      }
+      cmd = { ...cmd, targetId: candidates[ctx.rng.int(candidates.length)]!.id };
+    }
+  }
+
   const effect = buildEffect(cards, cmd);
   if ('targetId' in effect) {
-    requireTarget(state, actor, effect.targetId, effect.kind !== 'targeted_attack');
+    const requireCards = effect.kind !== 'targeted_attack' && effect.kind !== 'curse_of_the_cat_butt';
+    requireTarget(state, actor, effect.targetId, requireCards);
   }
 
   // Committed: played cards go to the discard pile even if the action gets Noped (§7).
-  for (const card of cards) removeCard(actor.hand, card.id);
+  for (const card of cards) {
+    delete card.marked;
+    removeCard(actor.hand, card.id);
+  }
   state.discard.push(...cards);
   state.pending = {
     id: ctx.newId(),
@@ -571,6 +661,7 @@ function handleNope(
   if (!card) throw new RuleError('CARD_NOT_IN_HAND', 'Bạn không có lá Nope này.');
 
   removeCard(player.hand, card.id);
+  delete card.marked;
   state.discard.push(card);
   state.pending.nopes += 1;
   state.pending.nopedBy.push(player.id);
@@ -653,31 +744,32 @@ function drawForPlayer(
   }
 
   if (card.type === 'exploding_kitten') {
-    emit(state, events, 'kitten:drawn', { playerId: actor.id }, { now: ctx.now });
-    const defuseIdx = actor.hand.findIndex((c) => c.type === 'defuse');
-    if (defuseIdx === -1) {
-      eliminate(state, actor, ctx, events, 'kitten', card);
+    if (canHoldExplodingKitten(actor)) {
+      actor.hand.push(card);
+      actor.blind = false;
+      emit(
+        state,
+        events,
+        'card:drawn',
+        { playerId: actor.id, handCount: actor.hand.length, card },
+        { now: ctx.now, to: actor.id },
+      );
+      emit(
+        state,
+        events,
+        'card:drawn_public',
+        { playerId: actor.id, handCount: actor.hand.length },
+        { now: ctx.now },
+      );
+      consumeTurn(state, actor, ctx, events);
       return;
     }
-    const defuse = actor.hand[defuseIdx]!;
-    actor.hand.splice(defuseIdx, 1);
-    state.discard.push(defuse);
-    state.phase = 'AwaitingInput';
-    state.awaiting = { kind: 'defuse_place', playerId: actor.id, kitten: card };
-    state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
-    state.turnEndsAt = null;
-    emit(
-      state,
-      events,
-      'defuse:prompt',
-      { playerId: actor.id, deckSize: state.deck.length, card },
-      { now: ctx.now, to: actor.id },
-    );
-    emit(state, events, 'defuse:played', { actorId: actor.id, cardId: defuse.id }, { now: ctx.now });
+    triggerExplodingKitten(state, actor, card, ctx, events, { fromDraw: true, removeDeckBomb: false });
     return;
   }
 
   actor.hand.push(card);
+  actor.blind = false;
   emit(
     state,
     events,
@@ -693,6 +785,86 @@ function drawForPlayer(
     { now: ctx.now },
   );
   consumeTurn(state, actor, ctx, events);
+}
+
+/** S1: Streaking Kitten protects at most ONE Exploding Kitten in hand (never a 2nd EK, never Imploding Kitten). */
+function canHoldExplodingKitten(player: PlayerState): boolean {
+  const hasStreaking = player.hand.some((c) => c.type === 'streaking_kitten');
+  const heldKittens = player.hand.filter((c) => c.type === 'exploding_kitten').length;
+  return hasStreaking && heldKittens === 0;
+}
+
+/** Triggers Defuse (auto-defuse even while blind per S2=B) or elimination for an unprotected Exploding Kitten. */
+function triggerExplodingKitten(
+  state: GameState,
+  actor: PlayerState,
+  card: Card,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+  opts: { fromDraw: boolean; removeDeckBomb: boolean },
+): void {
+  emit(state, events, 'kitten:drawn', { playerId: actor.id }, { now: ctx.now });
+  const defuseIdx = actor.hand.findIndex((c) => c.type === 'defuse');
+  if (defuseIdx === -1) {
+    eliminate(state, actor, ctx, events, 'kitten', card, opts.removeDeckBomb);
+    return;
+  }
+  const defuse = actor.hand[defuseIdx]!;
+  actor.hand.splice(defuseIdx, 1);
+  delete defuse.marked;
+  state.discard.push(defuse);
+  state.phase = 'AwaitingInput';
+  state.awaiting = { kind: 'defuse_place', playerId: actor.id, kitten: card };
+  state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
+  state.turnEndsAt = null;
+  emit(
+    state,
+    events,
+    'defuse:prompt',
+    { playerId: actor.id, deckSize: state.deck.length, card },
+    { now: ctx.now, to: actor.id },
+  );
+  emit(state, events, 'defuse:played', { actorId: actor.id, cardId: defuse.id }, { now: ctx.now });
+}
+
+/** If a player lost their Streaking Kitten while holding an Exploding Kitten, trigger Defuse/explode immediately. */
+function checkUnprotectedHeldBomb(
+  state: GameState,
+  player: PlayerState,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): boolean {
+  if (!player.alive) return false;
+  if (player.hand.some((c) => c.type === 'streaking_kitten')) return false;
+  const bombIdx = player.hand.findIndex((c) => c.type === 'exploding_kitten');
+  if (bombIdx === -1) return false;
+  const [bomb] = player.hand.splice(bombIdx, 1);
+  if (!bomb) return false;
+  triggerExplodingKitten(state, player, bomb, ctx, events, { fromDraw: false, removeDeckBomb: false });
+  return true;
+}
+
+/** Checks both sides after a card transfers from `from` to `to` (Favor, Pair, Triple). */
+function checkPostTransferBomb(
+  state: GameState,
+  from: PlayerState,
+  to: PlayerState,
+  card: Card,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): boolean {
+  if (card.type === 'exploding_kitten') {
+    const hasStreaking = to.hand.some((c) => c.type === 'streaking_kitten');
+    const heldKittens = to.hand.filter((c) => c.type === 'exploding_kitten').length;
+    if (hasStreaking && heldKittens === 1) return false;
+    removeCard(to.hand, card.id);
+    triggerExplodingKitten(state, to, card, ctx, events, { fromDraw: false, removeDeckBomb: false });
+    return true;
+  }
+  if (card.type === 'streaking_kitten') {
+    return checkUnprotectedHeldBomb(state, from, ctx, events);
+  }
+  return false;
 }
 
 /** §5 / Imploding: secretly re-insert Exploding Kitten (face-down) or Imploding Kitten (face-up). */
@@ -740,7 +912,13 @@ function handlePlaceKitten(
     { now: ctx.now, to: actor.id },
   );
 
-  consumeTurn(state, actor, ctx, events);
+  actor.blind = false;
+  if (state.currentPlayerId === actor.id) {
+    consumeTurn(state, actor, ctx, events);
+  } else {
+    state.phase = 'AwaitingAction';
+    state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+  }
 }
 
 /** §5/§6: Favor or Triple — the target hands over a card (Triple requires matching namedType). */
@@ -773,9 +951,21 @@ function handleGiveCard(
   const kind = awaiting.kind;
   const namedType = awaiting.kind === 'triple_give' ? awaiting.namedType : null;
   removeCard(giver.hand, card.id);
+  delete card.marked;
   const requester = playerById(state, requesterId);
-  if (requester) requester.hand.push(card);
-  else state.discard.push(card);
+  if (requester) {
+    requester.hand.push(card);
+    // BLIND Favor: viewer sees the received card (via card:received), then shuffles it into their blind hand.
+    if (kind === 'favor_give' && requester.blind) {
+      requester.hand = ctx.rng.shuffle(requester.hand);
+    }
+  } else {
+    state.discard.push(card);
+  }
+  // BLIND Three of a Kind: after handing over the requested card, shuffle the blind hand again.
+  if (kind === 'triple_give' && giver.blind) {
+    giver.hand = ctx.rng.shuffle(giver.hand);
+  }
 
   state.awaiting = null;
   state.inputEndsAt = null;
@@ -801,9 +991,12 @@ function handleGiveCard(
   }
   emit(state, events, 'card:lost', { toId: requesterId, card }, { now: ctx.now, to: giver.id });
   emit(state, events, 'card:received', { fromId: giver.id, card }, { now: ctx.now, to: requesterId });
+  if (requester) {
+    checkPostTransferBomb(state, giver, requester, card, ctx, events);
+  }
 }
 
-/** §6: Pair — the actor picks one face-down slot index from the target's hand. */
+/** §6 / Streaking: Pair steals a face-down slot; Mark reveals a face-down slot publicly. */
 function handlePickCard(
   state: GameState,
   cmd: Extract<Command, { type: 'PICK_CARD' }>,
@@ -811,7 +1004,11 @@ function handlePickCard(
   events: DomainEvent[],
 ): void {
   const awaiting = state.awaiting;
-  if (state.phase !== 'AwaitingInput' || !awaiting || awaiting.kind !== 'pair_pick') {
+  if (
+    state.phase !== 'AwaitingInput' ||
+    !awaiting ||
+    (awaiting.kind !== 'pair_pick' && awaiting.kind !== 'mark_pick')
+  ) {
     throw new RuleError('NO_PENDING_CHOICE', 'Không có lượt chọn bài úp nào đang chờ.');
   }
   if (awaiting.playerId !== cmd.playerId) {
@@ -819,29 +1016,46 @@ function handlePickCard(
   }
   const actor = playerById(state, cmd.playerId);
   const target = playerById(state, awaiting.targetId);
+  const isMark = awaiting.kind === 'mark_pick';
   if (!actor || !target || !target.alive || target.hand.length === 0) {
     state.awaiting = null;
     state.inputEndsAt = null;
     state.phase = 'AwaitingAction';
     state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
-    emit(state, events, 'effect:fizzled', { actorId: cmd.playerId, kind: 'pair' }, { now: ctx.now });
+    emit(state, events, 'effect:fizzled', { actorId: cmd.playerId, kind: isMark ? 'mark' : 'pair' }, { now: ctx.now });
     return;
   }
 
   const raw = Number.isFinite(cmd.index) ? Math.trunc(cmd.index) : ctx.rng.int(target.hand.length);
   const idx = Math.max(0, Math.min(target.hand.length - 1, raw));
-  const [stolen] = target.hand.splice(idx, 1);
-  if (!stolen) return;
-  actor.hand.push(stolen);
 
   state.awaiting = null;
   state.inputEndsAt = null;
   state.phase = 'AwaitingAction';
   state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
 
+  if (isMark) {
+    const markedCard = target.hand[idx]!;
+    markedCard.marked = true;
+    emit(
+      state,
+      events,
+      'effect:mark',
+      { actorId: actor.id, targetId: target.id, card: { id: markedCard.id, type: markedCard.type } },
+      { now: ctx.now },
+    );
+    return;
+  }
+
+  const [stolen] = target.hand.splice(idx, 1);
+  if (!stolen) return;
+  delete stolen.marked;
+  actor.hand.push(stolen);
+
   emit(state, events, 'effect:pair', { actorId: actor.id, targetId: target.id }, { now: ctx.now });
   emit(state, events, 'card:received', { fromId: target.id, card: stolen }, { now: ctx.now, to: actor.id });
   emit(state, events, 'card:lost', { toId: actor.id, card: stolen }, { now: ctx.now, to: target.id });
+  checkPostTransferBomb(state, target, actor, stolen, ctx, events);
 }
 
 /** §5: Shuffle — player may click Shuffle multiple times within 10s, or finish early with done=true. */
@@ -948,8 +1162,21 @@ function handleChooseDiscard(
   state.awaiting = null;
   state.inputEndsAt = null;
 
-  // Taking a bomb from the discard pile explodes immediately (prepared for future Streaking Kitten override).
+  // Taking a bomb from the discard pile: Exploding Kitten can be held if Streaking Kitten is in hand; otherwise explodes immediately.
   if (card.type === 'exploding_kitten' || card.type === 'imploding_kitten') {
+    if (card.type === 'exploding_kitten' && canHoldExplodingKitten(actor)) {
+      actor.hand.push(card);
+      state.phase = 'AwaitingAction';
+      state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+      emit(
+        state,
+        events,
+        'discard:taken',
+        { playerId: actor.id, cardId: card.id, cardType: card.type },
+        { now: ctx.now },
+      );
+      return;
+    }
     emit(
       state,
       events,
@@ -980,6 +1207,65 @@ function handleChooseDiscard(
     { playerId: actor.id, cardId: card.id, cardType: card.type },
     { now: ctx.now },
   );
+}
+
+/** Streaking Kittens: Garbage Collection — each alive player secretly puts 1 card back into the draw pile, then shuffle. */
+function handleGarbageGive(
+  state: GameState,
+  cmd: Extract<Command, { type: 'GARBAGE_GIVE' }>,
+  ctx: EngineCtx,
+  events: DomainEvent[],
+): void {
+  const awaiting = state.awaiting;
+  if (state.phase !== 'AwaitingInput' || !awaiting || awaiting.kind !== 'garbage_pick') {
+    throw new RuleError('NO_PENDING_CHOICE', 'Không có lượt Dọn Rác nào đang chờ.');
+  }
+  if (awaiting.playerId !== cmd.playerId) {
+    throw new RuleError('NOT_YOUR_CHOICE', 'Không phải lượt chọn của bạn.');
+  }
+  const actor = playerById(state, cmd.playerId);
+  if (!actor) throw new RuleError('PLAYER_NOT_FOUND', 'Không tìm thấy người chơi.');
+  const card = actor.hand.find((c) => c.id === cmd.cardId);
+  if (!card) throw new RuleError('CARD_NOT_IN_HAND', 'Bạn không có lá này.');
+
+  removeCard(actor.hand, card.id);
+  delete card.marked;
+  const pickedCards = [...awaiting.pickedCards, card];
+  emit(state, events, 'garbage:gave', { playerId: actor.id }, { now: ctx.now });
+  emit(state, events, 'garbage:gave_you', { card }, { now: ctx.now, to: actor.id });
+
+  const remaining = awaiting.pendingPlayerIds.slice();
+  let nextPlayerId: string | undefined;
+  while (remaining.length > 0) {
+    const candidateId = remaining.shift()!;
+    const p = playerById(state, candidateId);
+    if (p && p.alive && p.hand.length > 0) {
+      nextPlayerId = p.id;
+      break;
+    }
+  }
+
+  if (nextPlayerId) {
+    state.awaiting = {
+      kind: 'garbage_pick',
+      playerId: nextPlayerId,
+      pendingPlayerIds: remaining,
+      pickedCards,
+    };
+    state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
+    return;
+  }
+
+  state.deck = ctx.rng.shuffle([...state.deck, ...pickedCards]);
+  state.awaiting = null;
+  state.inputEndsAt = null;
+  state.phase = 'AwaitingAction';
+  state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+  emit(state, events, 'effect:garbage_done', { count: pickedCards.length, deckCount: state.deck.length }, { now: ctx.now });
+
+  for (const p of state.players) {
+    if (checkUnprotectedHeldBomb(state, p, ctx, events)) return;
+  }
 }
 
 function handlePlayerLeft(
@@ -1066,7 +1352,13 @@ function autoAnswer(state: GameState, ctx: EngineCtx, events: DomainEvent[]): vo
       { index, deckSize: state.deck.length, isImploding },
       { now: ctx.now, to: player.id },
     );
-    consumeTurn(state, player, ctx, events);
+    player.blind = false;
+    if (state.currentPlayerId === player.id) {
+      consumeTurn(state, player, ctx, events);
+    } else {
+      state.phase = 'AwaitingAction';
+      state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
+    }
     return;
   }
 
@@ -1098,7 +1390,7 @@ function autoAnswer(state: GameState, ctx: EngineCtx, events: DomainEvent[]): vo
     return;
   }
 
-  if (awaiting.kind === 'pair_pick') {
+  if (awaiting.kind === 'pair_pick' || awaiting.kind === 'mark_pick') {
     const target = playerById(state, awaiting.targetId);
     const idx = target && target.hand.length > 0 ? ctx.rng.int(target.hand.length) : 0;
     handlePickCard(
@@ -1107,6 +1399,26 @@ function autoAnswer(state: GameState, ctx: EngineCtx, events: DomainEvent[]): vo
       ctx,
       events,
     );
+    return;
+  }
+
+  if (awaiting.kind === 'garbage_pick') {
+    const actor = playerById(state, awaiting.playerId);
+    if (actor && actor.hand.length > 0) {
+      const card = actor.hand[ctx.rng.int(actor.hand.length)]!;
+      handleGarbageGive(
+        state,
+        { type: 'GARBAGE_GIVE', playerId: actor.id, cardId: card.id },
+        ctx,
+        events,
+      );
+      return;
+    }
+    state.deck = ctx.rng.shuffle([...state.deck, ...awaiting.pickedCards]);
+    state.awaiting = null;
+    state.inputEndsAt = null;
+    state.phase = 'AwaitingAction';
+    state.turnEndsAt = ctx.now + ctx.options.turnTimeoutMs;
     return;
   }
 

@@ -1,4 +1,4 @@
-import type { DomainEvent, Effect, EngineCtx, GameState, PendingAction, PlayerState } from './types.js';
+import type { Card, DomainEvent, Effect, EngineCtx, GameState, PendingAction, PlayerState } from './types.js';
 import { playerById } from './setup.js';
 
 export interface EffectEmit {
@@ -16,6 +16,8 @@ export interface EffectContext {
   advanceTurnTo: (targetId: string, nextTurns: number, isAttack: boolean) => void;
   consumeTurn: (player: PlayerState) => void;
   drawFromBottom: (player: PlayerState) => void;
+  /** Checks Streaking Kitten / Exploding Kitten consequences after a card moves between players. Returns true if phase/turn was handled. */
+  afterTransfer: (from: PlayerState, to: PlayerState, card: Card) => boolean;
 }
 
 /**
@@ -97,7 +99,7 @@ registerEffectHandler('pair', (effect, { state, actor, ctx, emit }) => {
   return 'handled';
 });
 
-registerEffectHandler('triple', (effect, { state, actor, ctx, emit }) => {
+registerEffectHandler('triple', (effect, { state, actor, ctx, emit, afterTransfer }) => {
   const target = playerById(state, effect.targetId);
   if (!target || !target.alive || target.hand.length === 0) {
     emit('effect:fizzled', { actorId: actor.id, kind: 'triple' });
@@ -117,10 +119,12 @@ registerEffectHandler('triple', (effect, { state, actor, ctx, emit }) => {
   }
   const [stolen] = target.hand.splice(ctx.rng.int(target.hand.length), 1);
   if (!stolen) return 'continue';
+  delete stolen.marked;
   actor.hand.push(stolen);
   emit('effect:triple_miss_random', { actorId: actor.id, targetId: target.id, namedType: effect.namedType });
   emit('card:received', { fromId: target.id, card: stolen }, actor.id);
   emit('card:lost', { toId: actor.id, card: stolen }, target.id);
+  if (afterTransfer(target, actor, stolen)) return 'handled';
   return 'continue';
 });
 
@@ -181,4 +185,107 @@ registerEffectHandler('targeted_attack', (effect, { state, actor, emit, advanceT
   emit('effect:targeted_attack', { actorId: actor.id, targetId: target.id, nextTurns });
   advanceTurnTo(target.id, nextTurns, true);
   return 'handled';
+});
+
+// ---------------------------------------------------------------------------
+// Streaking Kittens Expansion behaviors (only reachable when 'streaking' is active)
+// ---------------------------------------------------------------------------
+
+registerEffectHandler('super_skip', (_effect, { actor, emit, advanceTurn }) => {
+  actor.turnsRemaining = 0;
+  actor.underAttack = false;
+  emit('effect:super_skip', { actorId: actor.id });
+  advanceTurn(1, false);
+  return 'handled';
+});
+
+registerEffectHandler('see_the_future_5x', (_effect, { state, actor, emit }) => {
+  const top = state.deck.slice(0, 5).map((c) => c.type);
+  emit('effect:see_the_future', { actorId: actor.id, count: top.length });
+  emit('future:revealed', { cards: top }, actor.id);
+  return 'continue';
+});
+
+registerEffectHandler('alter_the_future_5x', (_effect, { state, actor, ctx, emit }) => {
+  const count = Math.min(5, state.deck.length);
+  if (count === 0) {
+    emit('effect:fizzled', { actorId: actor.id, kind: 'alter_the_future_5x' });
+    return 'continue';
+  }
+  state.phase = 'AwaitingInput';
+  state.awaiting = { kind: 'alter_future', playerId: actor.id, count };
+  state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
+  emit('effect:alter_future_prompt', { actorId: actor.id, count });
+  return 'handled';
+});
+
+registerEffectHandler('swap_top_and_bottom', (_effect, { state, actor, emit }) => {
+  if (state.deck.length >= 2) {
+    const lastIdx = state.deck.length - 1;
+    const top = state.deck[0]!;
+    state.deck[0] = state.deck[lastIdx]!;
+    state.deck[lastIdx] = top;
+  }
+  emit('effect:swap_top_and_bottom', { actorId: actor.id });
+  return 'continue';
+});
+
+registerEffectHandler('garbage_collection', (_effect, { state, actor, ctx, emit }) => {
+  const ordered = state.players.slice().sort((a, b) => a.seat - b.seat);
+  const startIdx = ordered.findIndex((p) => p.id === actor.id);
+  const queue: string[] = [];
+  for (let step = 0; step < ordered.length; step += 1) {
+    const idx = (startIdx + step * state.direction + ordered.length * step) % ordered.length;
+    const p = ordered[idx]!;
+    if (p.alive && p.hand.length > 0) queue.push(p.id);
+  }
+  if (queue.length === 0) {
+    emit('effect:fizzled', { actorId: actor.id, kind: 'garbage_collection' });
+    return 'continue';
+  }
+  state.phase = 'AwaitingInput';
+  state.awaiting = {
+    kind: 'garbage_pick',
+    playerId: queue[0]!,
+    pendingPlayerIds: queue.slice(1),
+    pickedCards: [],
+  };
+  state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
+  emit('effect:garbage_collection', { actorId: actor.id, count: queue.length });
+  return 'handled';
+});
+
+registerEffectHandler('catomic_bomb', (_effect, { state, actor, ctx, emit, consumeTurn }) => {
+  // S3: Gather ONLY Exploding Kittens from the draw pile to the top; leave Imploding Kittens & held bombs untouched.
+  const kittens = state.deck.filter((c) => c.type === 'exploding_kitten');
+  const rest = ctx.rng.shuffle(state.deck.filter((c) => c.type !== 'exploding_kitten'));
+  state.deck = [...kittens, ...rest];
+  emit('effect:catomic_bomb', { actorId: actor.id, kittenCount: kittens.length });
+  consumeTurn(actor);
+  return 'handled';
+});
+
+registerEffectHandler('mark', (effect, { state, actor, ctx, emit }) => {
+  const target = playerById(state, effect.targetId);
+  if (!target || !target.alive || target.hand.length === 0) {
+    emit('effect:fizzled', { actorId: actor.id, kind: 'mark' });
+    return 'continue';
+  }
+  state.phase = 'AwaitingInput';
+  state.awaiting = { kind: 'mark_pick', playerId: actor.id, targetId: target.id };
+  state.inputEndsAt = ctx.now + ctx.options.responseTimeoutMs;
+  emit('effect:mark_prompt', { actorId: actor.id, targetId: target.id });
+  return 'handled';
+});
+
+registerEffectHandler('curse_of_the_cat_butt', (effect, { state, actor, ctx, emit }) => {
+  const target = playerById(state, effect.targetId);
+  if (!target || !target.alive) {
+    emit('effect:fizzled', { actorId: actor.id, kind: 'curse_of_the_cat_butt' });
+    return 'continue';
+  }
+  target.blind = true;
+  target.hand = ctx.rng.shuffle(target.hand);
+  emit('effect:curse', { actorId: actor.id, targetId: target.id });
+  return 'continue';
 });

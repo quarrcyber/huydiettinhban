@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, Eye, History, Hourglass, Layers, LogOut, Shuffle, Skull, WifiOff } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, History, Hourglass, Layers, LogOut, Shuffle, Skull, WifiOff } from 'lucide-react';
 import { activeCardTypes, cardDef, isCat, isComboEligible, isFeralCat, type Card, type CardType, type PlayerView } from '@ek/engine';
 import type { RoomView } from '@ek/protocol';
 import { PlayerAvatar } from '../components/AvatarPicker';
@@ -26,15 +26,22 @@ function isMatchingCombo(cards: Card[]): boolean {
 }
 
 /** Mirrors the engine's buildEffect so the UI only offers legal plays; the server still decides. */
-function classify(cards: Card[]): Play | null {
+function classify(cards: Card[], blind = false): Play | null {
   const n = cards.length;
   if (n === 0) return null;
+  if (blind) {
+    return n === 1 ? { kind: 'single', needsTarget: false } : null;
+  }
   const types = new Set(cards.map((c) => c.type));
   if (types.has('exploding_kitten') || types.has('imploding_kitten')) return null;
   if (n === 1) {
     const t = cards[0]!.type;
     return cardDef(t).playableAlone
-      ? { kind: 'single', needsTarget: t === 'favor' || t === 'targeted_attack', allowEmptyHandTarget: t === 'targeted_attack' }
+      ? {
+          kind: 'single',
+          needsTarget: t === 'favor' || t === 'targeted_attack' || t === 'mark' || t === 'curse_of_the_cat_butt',
+          allowEmptyHandTarget: t === 'targeted_attack' || t === 'curse_of_the_cat_butt',
+        }
       : null;
   }
   if (n === 2 && isMatchingCombo(cards)) return { kind: 'pair' };
@@ -127,8 +134,9 @@ export function GameBoard({ room }: { room: RoomView }) {
   }
 
   // Drop selections for cards that left the hand.
+  const isBlind = !!me?.blind;
   const selCards = selected.map((id) => hand.find((c) => c.id === id)).filter((c): c is Card => !!c);
-  const play = myTurn ? classify(selCards) : null;
+  const play = myTurn ? classify(selCards, isBlind) : null;
   const needsTarget = play && (play.kind === 'pair' || play.kind === 'triple' || (play.kind === 'single' && play.needsTarget));
   const allowEmptyTarget = play?.kind === 'single' && play.allowEmptyHandTarget;
   const targets = game.players.filter((p) => p.id !== game.youId && p.alive && (allowEmptyTarget || p.handCount > 0));
@@ -402,9 +410,22 @@ export function GameBoard({ room }: { room: RoomView }) {
             )}
           </div>
         )}
+        {isBlind && alive && (
+          <p className="blind-banner">
+            <EyeOff size={15} /> Bạn đang bị MÙ (Lời Nguyền Mông Mèo) — hãy đánh mù 1 lá hoặc bốc bài để giải mù!
+          </p>
+        )}
         <div className="action-bar">
           <span className="action-bar__info">
-            {lastSelected ? `${cardName(lastSelected.type)}: ${cardDef(lastSelected.type).description}` : myTurn ? 'Chọn lá để đánh, hoặc bốc bài để kết thúc lượt.' : ''}
+            {isBlind
+              ? myTurn
+                ? 'Chọn 1 lá úp để đánh mù, hoặc bốc bài để hết mù.'
+                : 'Bài của bạn đang bị úp mặt cho đến khi bạn bốc bài.'
+              : lastSelected
+                ? `${cardName(lastSelected.type)}: ${cardDef(lastSelected.type).description}`
+                : myTurn
+                  ? 'Chọn lá để đánh, hoặc bốc bài để kết thúc lượt.'
+                  : ''}
           </span>
           <div className="action-bar__btns">
             {hand.length > 1 && (
@@ -414,7 +435,7 @@ export function GameBoard({ room }: { room: RoomView }) {
             )}
             {myTurn && (
               <button type="button" className="btn btn--primary" disabled={!play} onClick={startPlay}>
-                {play ? PLAY_LABEL[play.kind] : selCards.length ? 'Không hợp lệ' : 'Đánh'}
+                {play ? (isBlind ? 'Đánh mù' : PLAY_LABEL[play.kind]) : selCards.length ? 'Không hợp lệ' : 'Đánh'}
               </button>
             )}
             {selCards.length > 0 && (
@@ -497,7 +518,18 @@ export function GameBoard({ room }: { room: RoomView }) {
               }}
               onTouchCancel={clearTouchDrag}
             >
-              <CardView type={c.type} cardId={c.id} selected={selected.includes(c.id)} onClick={() => toggle(c.id)} />
+              <CardView
+                type={c.hidden ? undefined : c.type}
+                cardId={c.id}
+                faceDown={!!c.hidden}
+                selected={selected.includes(c.id)}
+                onClick={() => toggle(c.id)}
+              />
+              {c.marked && (
+                <span className="marked-badge" title="Lá này đang bị Đánh Dấu công khai">
+                  <Eye size={11} /> Lộ
+                </span>
+              )}
             </div>
           ))}
         </div>
@@ -551,34 +583,67 @@ export function GameBoard({ room }: { room: RoomView }) {
           <Countdown endsAt={game.inputEndsAt} />
           <div className="card-grid">
             {hand.map((c) => (
-              <CardView key={c.id} type={c.type} cardId={c.id} size="sm" onClick={() => command('game:respondFavor', { cardId: c.id })} />
+              <CardView
+                key={c.id}
+                type={c.hidden ? undefined : c.type}
+                cardId={c.id}
+                faceDown={!!c.hidden}
+                size="sm"
+                onClick={() => command('game:respondFavor', { cardId: c.id })}
+              />
             ))}
           </div>
         </Modal>
       )}
 
-      {game.awaiting?.isMine && game.awaiting.kind === 'pair_pick' && game.awaiting.targetId && (
-        <Modal title={`Chọn 1 lá úp trên tay ${nameOf(game.awaiting.targetId)}`}>
-          <Countdown endsAt={game.inputEndsAt} />
-          {targetShuffleSeq > 0 && (
-            <p className="note center">{nameOf(game.awaiting.targetId)} vừa xáo lại bài trên tay!</p>
-          )}
-          <div key={targetShuffleSeq} className="card-grid card-grid--shuffle">
-            {Array.from(
-              { length: game.players.find((p) => p.id === game.awaiting?.targetId)?.handCount ?? 0 },
-              (_, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  className="face-down-pick"
-                  onClick={() => command('game:pickCard', { index: idx })}
-                  aria-label={`Chọn lá úp số ${idx + 1}`}
-                >
-                  <CardView faceDown size="sm" />
-                  <span className="muted">#{idx + 1}</span>
-                </button>
-              ),
+      {game.awaiting?.isMine &&
+        (game.awaiting.kind === 'pair_pick' || game.awaiting.kind === 'mark_pick') &&
+        game.awaiting.targetId && (
+          <Modal
+            title={
+              game.awaiting.kind === 'mark_pick'
+                ? `Đánh Dấu — chọn 1 lá úp trên tay ${nameOf(game.awaiting.targetId)} để lật công khai`
+                : `Chọn 1 lá úp trên tay ${nameOf(game.awaiting.targetId)}`
+            }
+          >
+            <Countdown endsAt={game.inputEndsAt} />
+            {targetShuffleSeq > 0 && (
+              <p className="note center">{nameOf(game.awaiting.targetId)} vừa xáo lại bài trên tay!</p>
             )}
+            <div key={targetShuffleSeq} className="card-grid card-grid--shuffle">
+              {Array.from(
+                { length: game.players.find((p) => p.id === game.awaiting?.targetId)?.handCount ?? 0 },
+                (_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    className="face-down-pick"
+                    onClick={() => command('game:pickCard', { index: idx })}
+                    aria-label={`Chọn lá úp số ${idx + 1}`}
+                  >
+                    <CardView faceDown size="sm" />
+                    <span className="muted">#{idx + 1}</span>
+                  </button>
+                ),
+              )}
+            </div>
+          </Modal>
+        )}
+
+      {game.awaiting?.isMine && game.awaiting.kind === 'garbage_pick' && (
+        <Modal title="Dọn Rác — chọn 1 lá trên tay nhét vào chồng bài rút">
+          <Countdown endsAt={game.inputEndsAt} />
+          <div className="card-grid">
+            {hand.map((c) => (
+              <CardView
+                key={c.id}
+                type={c.hidden ? undefined : c.type}
+                cardId={c.id}
+                faceDown={!!c.hidden}
+                size="sm"
+                onClick={() => command('game:garbageGive', { cardId: c.id })}
+              />
+            ))}
           </div>
         </Modal>
       )}
@@ -588,9 +653,19 @@ export function GameBoard({ room }: { room: RoomView }) {
           <Countdown endsAt={game.inputEndsAt} />
           <div className="card-grid">
             {hand
-              .filter((c) => c.type === game.awaiting?.namedType)
+              .filter((c) =>
+                game.awaiting?.tripleChoiceIds
+                  ? game.awaiting.tripleChoiceIds.includes(c.id)
+                  : c.type === game.awaiting?.namedType,
+              )
               .map((c) => (
-                <CardView key={c.id} type={c.type} cardId={c.id} size="sm" onClick={() => command('game:respondFavor', { cardId: c.id })} />
+                <CardView
+                  key={c.id}
+                  type={game.awaiting!.namedType!}
+                  cardId={c.id}
+                  size="sm"
+                  onClick={() => command('game:respondFavor', { cardId: c.id })}
+                />
               ))}
           </div>
         </Modal>
@@ -610,7 +685,7 @@ export function GameBoard({ room }: { room: RoomView }) {
       )}
 
       {future && (
-        <Modal title="3 lá trên cùng (trái = trên cùng)" onClose={dismissFuture} footer={<button type="button" className="btn btn--primary" onClick={dismissFuture}>Đã nhớ</button>}>
+        <Modal title={`${future.length} lá trên cùng (trái = trên cùng)`} onClose={dismissFuture} footer={<button type="button" className="btn btn--primary" onClick={dismissFuture}>Đã nhớ</button>}>
           <div className="row center wrap">
             {future.length === 0 && <p className="muted">Chồng bài đã hết.</p>}
             {future.map((t, i) => (
@@ -706,9 +781,19 @@ function Seat({ p, game }: { p: PlayerView['players'][number]; game: PlayerView 
       <span className="seat__meta">
         <Layers size={13} aria-hidden="true" /> {p.handCount}
         {isTurn && p.turnsRemaining > 1 && <span className="badge badge--warn">×{p.turnsRemaining}</span>}
+        {p.blind && p.alive && <EyeOff size={13} className="blind-icon" aria-label="Đang bị mù" />}
         {waiting && <Hourglass size={13} aria-label="Đang chọn" />}
         {!p.connected && p.alive && <WifiOff size={13} className="bad" aria-label="Mất kết nối" />}
       </span>
+      {p.alive && p.markedCards && p.markedCards.length > 0 && (
+        <div className="seat__marked" aria-label="Bài bị Đánh Dấu">
+          {p.markedCards.map((mc) => (
+            <span key={mc.id} className="marked-chip" title={`Đánh dấu: ${cardName(mc.type)}`}>
+              <Eye size={10} /> {cardName(mc.type)}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -876,7 +961,7 @@ function AlterFutureModal({
   }
 
   return (
-    <Modal title="Thay Đổi Tương Lai — sắp xếp 3 lá trên cùng">
+    <Modal title={`Thay Đổi Tương Lai — sắp xếp ${list.length} lá trên cùng`}>
       <Countdown endsAt={endsAt} />
       <p className="muted center" style={{ margin: 0, fontSize: '0.85rem' }}>
         Kéo thả hoặc chạm 2 lá để đổi thứ tự (#1 sẽ là lá trên cùng)

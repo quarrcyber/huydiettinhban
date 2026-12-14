@@ -1,7 +1,7 @@
 // Domain types for the Exploding Kittens engine.
 // Engine is pure: no I/O, no timers, no randomness of its own (Rng is injected).
 
-export type EditionId = 'original' | 'imploding';
+export type EditionId = 'original' | 'imploding' | 'streaking';
 
 export type CardType =
   | 'exploding_kitten'
@@ -23,7 +23,17 @@ export type CardType =
   | 'draw_from_bottom'
   | 'alter_the_future'
   | 'feral_cat'
-  | 'targeted_attack';
+  | 'targeted_attack'
+  // Streaking Kittens expansion (only active when 'streaking' is enabled)
+  | 'streaking_kitten'
+  | 'super_skip'
+  | 'see_the_future_5x'
+  | 'alter_the_future_5x'
+  | 'swap_top_and_bottom'
+  | 'garbage_collection'
+  | 'catomic_bomb'
+  | 'mark'
+  | 'curse_of_the_cat_butt';
 
 export interface Card {
   /** Random per-match instance id (never sequential: a sequence would leak deck position). */
@@ -31,6 +41,10 @@ export interface Card {
   type: CardType;
   /** True for a face-up Imploding Kitten re-inserted into the draw pile. */
   faceUp?: boolean;
+  /** True when publicly revealed on a player's hand via Mark (Streaking Kittens). */
+  marked?: boolean;
+  /** Client projection flag only: true when hidden from the holder by Curse of the Cat Butt. */
+  hidden?: boolean;
 }
 
 export type ProfileId = 'original-1deck' | 'original-2deck';
@@ -53,6 +67,8 @@ export interface PlayerState {
   underAttack?: boolean;
   /** Consecutive draw timeouts (3 in a row => eliminated as AFK). Reset on any player action. */
   consecutiveTimeouts?: number;
+  /** True while afflicted by Curse of the Cat Butt (hand is face-down until a draw completes). */
+  blind?: boolean;
   connected: boolean;
 }
 
@@ -70,7 +86,16 @@ export type Effect =
   | { kind: 'reverse' }
   | { kind: 'draw_from_bottom' }
   | { kind: 'alter_the_future' }
-  | { kind: 'targeted_attack'; targetId: string };
+  | { kind: 'targeted_attack'; targetId: string }
+  // Streaking Kittens expansion effects
+  | { kind: 'super_skip' }
+  | { kind: 'see_the_future_5x' }
+  | { kind: 'alter_the_future_5x' }
+  | { kind: 'swap_top_and_bottom' }
+  | { kind: 'garbage_collection' }
+  | { kind: 'catomic_bomb' }
+  | { kind: 'mark'; targetId: string }
+  | { kind: 'curse_of_the_cat_butt'; targetId: string };
 
 export interface PendingAction {
   id: string;
@@ -98,7 +123,9 @@ export type AwaitingInput =
   | { kind: 'triple_give'; playerId: string; requesterId: string; namedType: CardType }
   | { kind: 'shuffle_deck'; playerId: string; shuffledCount?: number }
   | { kind: 'alter_future'; playerId: string; count: number }
-  | { kind: 'five_choice'; playerId: string; playedCardIds: string[] };
+  | { kind: 'five_choice'; playerId: string; playedCardIds: string[] }
+  | { kind: 'mark_pick'; playerId: string; targetId: string }
+  | { kind: 'garbage_pick'; playerId: string; pendingPlayerIds: string[]; pickedCards: Card[] };
 
 export interface DomainEvent {
   type: string;
@@ -157,6 +184,7 @@ export type Command =
   | { type: 'SHUFFLE_DECK'; playerId: string; done?: boolean }
   | { type: 'ALTER_FUTURE'; playerId: string; order: string[] }
   | { type: 'CHOOSE_DISCARD'; playerId: string; cardId: string }
+  | { type: 'GARBAGE_GIVE'; playerId: string; cardId: string }
   | { type: 'PLAYER_LEFT'; playerId: string }
   /** Timer-driven transitions; the server schedules them, the engine stays pure. */
   | { type: 'TICK'; now: number };
@@ -198,6 +226,9 @@ export interface PlayerView {
     alive: boolean;
     handCount: number;
     turnsRemaining: number;
+    blind?: boolean;
+    /** Cards publicly revealed on this player's hand via Mark. */
+    markedCards?: Card[];
     connected: boolean;
   }>;
   currentPlayerId: string;
@@ -225,6 +256,8 @@ export interface PlayerView {
     requesterId?: string;
     /** Named card type for triple_give. */
     namedType?: CardType;
+    /** Only for the target of triple_give: matching card IDs on hand (safe even when blind). */
+    tripleChoiceIds?: string[];
     /** Only for the chooser of a five-card combo: discard cards they may take. */
     discardChoiceIds?: string[];
     /** Only for the actor of Alter the Future: top 1..3 cards to reorder. */

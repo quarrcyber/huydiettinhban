@@ -214,7 +214,11 @@ function handleEvents(events: DomainEvent[], room: RoomView, set: Setter, get: (
       case 'effect:future':
         set({ future: p.cardTypes as CardType[] });
         break;
+      case 'future:revealed':
+        set({ future: p.cards as CardType[] });
+        break;
       case 'effect:pair_prompt':
+      case 'effect:mark_prompt':
         set({ targetShuffleSeq: 0 });
         break;
       case 'effect:shuffle':
@@ -228,6 +232,9 @@ function handleEvents(events: DomainEvent[], room: RoomView, set: Setter, get: (
         break;
       case 'card:lost':
         get().toast(`Mất ${cardName((p.card as { type: CardType }).type)} cho ${nameOf(p.toId)}`, 'error');
+        break;
+      case 'garbage:gave_you':
+        get().toast(`Bạn đã nhét ${cardName((p.card as { type: CardType }).type)} vào chồng bài rút`);
         break;
       case 'kitten:placed_you':
         get().toast(`Đã đặt Mèo Nổ ở vị trí ${Number(p.index) + 1}/${String(p.deckSize)}`);

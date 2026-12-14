@@ -1,0 +1,12 @@
+{
+  "id": "streaking",
+  "name": "Streaking Kittens",
+  "version": "1.0.0",
+  "requires": ["original"],
+  "cardCount": 15,
+  "extraExplodingKittens": 1,
+  "sharedCardBack": "/assets/cards/backs/card-back-01.webp",
+  "assetManifest": "expansions/streaking/assets/asset-manifest.json",
+  "publicAssetRoot": "/assets/expansions/streaking",
+  "description": "Bổ sung 15 lá (9 loại mới, gồm +1 Exploding Kitten): Streaking Kitten, Super Skip, See/Alter the Future 5x, Swap Top & Bottom, Garbage Collection, Catomic Bomb, Mark, Curse of the Cat Butt."
+}

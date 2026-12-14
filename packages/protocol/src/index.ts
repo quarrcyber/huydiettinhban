@@ -42,6 +42,15 @@ export const CardTypeSchema = z.enum([
   'alter_the_future',
   'feral_cat',
   'targeted_attack',
+  'streaking_kitten',
+  'super_skip',
+  'see_the_future_5x',
+  'alter_the_future_5x',
+  'swap_top_and_bottom',
+  'garbage_collection',
+  'catomic_bomb',
+  'mark',
+  'curse_of_the_cat_butt',
 ] satisfies readonly [CardType, ...CardType[]]);
 
 // ---------------------------------------------------------------------------
@@ -77,7 +86,7 @@ export type JoinRoomBody = z.infer<typeof JoinRoomBodySchema>;
 export type RoomStatus = 'lobby' | 'playing' | 'finished';
 
 /** Active card editions/expansions selectable in lobby (extendable for future expansions). */
-export const EditionIdSchema = z.enum(['original', 'imploding']);
+export const EditionIdSchema = z.enum(['original', 'imploding', 'streaking']);
 export type EditionId = z.infer<typeof EditionIdSchema>;
 
 export interface LobbyPlayerView {
@@ -189,7 +198,11 @@ export const ShuffleDeckPayloadSchema = CommandEnvelopeBase.extend({
 });
 
 export const AlterFuturePayloadSchema = CommandEnvelopeBase.extend({
-  order: z.array(z.string().min(1)).min(1).max(3),
+  order: z.array(z.string().min(1)).min(1).max(5),
+});
+
+export const GarbageGivePayloadSchema = CommandEnvelopeBase.extend({
+  cardId: z.string().min(1),
 });
 
 export const ChooseDiscardPayloadSchema = CommandEnvelopeBase.extend({

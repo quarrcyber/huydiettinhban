@@ -467,8 +467,8 @@ export class RoomActor {
       return { ok: false, code: 'GAME_IN_PROGRESS', message: 'Không thể đổi bộ bài khi trận đang diễn ra.' };
     }
     this.editions = Array.from(new Set(editions));
-    // Imploding Kittens requires Original Edition as base deck.
-    if (this.editions.includes('imploding') && !this.editions.includes('original')) {
+    // Expansions require Original Edition as base deck.
+    if ((this.editions.includes('imploding') || this.editions.includes('streaking')) && !this.editions.includes('original')) {
       this.editions.unshift('original');
     }
     this.broadcastRoomState();
@@ -637,8 +637,11 @@ export class RoomActor {
     gp.hand = reordered;
     gp.consecutiveTimeouts = 0;
 
-    // Notify the picker if someone is currently picking a face-down card from this player.
-    if (this.game.awaiting?.kind === 'pair_pick' && this.game.awaiting.targetId === playerId) {
+    // Notify the picker if someone is currently picking a face-down card from this player (Pair / Mark).
+    if (
+      (this.game.awaiting?.kind === 'pair_pick' || this.game.awaiting?.kind === 'mark_pick') &&
+      this.game.awaiting.targetId === playerId
+    ) {
       const picker = this.players.find((p) => p.id === this.game!.awaiting!.playerId);
       picker?.socket?.emit('hand:shuffled', { playerId });
     }

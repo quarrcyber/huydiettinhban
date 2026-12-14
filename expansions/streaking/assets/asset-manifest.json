@@ -1,0 +1,388 @@
+{
+  "schemaVersion": "1.0.0",
+  "edition": "streaking",
+  "sourcePdfs": [
+    "1_Streaking_Kittens_15_Cards_4K.pdf",
+    "3_Streaking_Kittens_15_Cards_4K.pdf"
+  ],
+  "extractionMethod": "native-embedded-4k-image",
+  "totalFrontCards": 15,
+  "cardBack": "/assets/cards/backs/card-back-01.webp",
+  "assets": [
+    {
+      "assetId": "streaking-kitten-01",
+      "cardType": "streaking_kitten",
+      "category": "streaking-kitten",
+      "filename": "streaking-kitten-01.webp",
+      "path": "/assets/expansions/streaking/streaking-kitten/streaking-kitten-01.webp",
+      "pluginPath": "expansions/streaking/assets/cards/streaking-kitten/streaking-kitten-01.png",
+      "sourcePdf": "1_Streaking_Kittens_15_Cards_4K.pdf",
+      "sourcePdfPage": 1,
+      "sourceResolution": {
+        "width": 2826,
+        "height": 4096
+      },
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 55.08,
+        "x1": 215.44,
+        "y1": 293.37
+      },
+      "width": 400,
+      "height": 600,
+      "format": "webp",
+      "sha256": "6a9ff81d5d55d9ea68ef1a43e2e2db9e689e285fe313f754a736b421a4a949ff",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "exploding-kitten-01",
+      "cardType": "exploding_kitten",
+      "category": "exploding-kitten",
+      "filename": "exploding-kitten-01.webp",
+      "path": "/assets/expansions/streaking/exploding-kitten/exploding-kitten-01.webp",
+      "pluginPath": "expansions/streaking/assets/cards/exploding-kitten/exploding-kitten-01.png",
+      "sourcePdf": "1_Streaking_Kittens_15_Cards_4K.pdf",
+      "sourcePdfPage": 1,
+      "sourceResolution": {
+        "width": 2826,
+        "height": 4096
+      },
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 55.08,
+        "x1": 379.84,
+        "y1": 293.37
+      },
+      "width": 400,
+      "height": 600,
+      "format": "webp",
+      "sha256": "7e93ebe295954790052262c71efcc59b1536d616a8f9f312ca33e5973d763e99",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "catomic-bomb-01",
+      "cardType": "catomic_bomb",
+      "category": "catomic-bomb",
+      "filename": "catomic-bomb-01.webp",
+      "path": "/assets/expansions/streaking/catomic-bomb/catomic-bomb-01.webp",
+      "pluginPath": "expansions/streaking/assets/cards/catomic-bomb/catomic-bomb-01.png",
+      "sourcePdf": "1_Streaking_Kittens_15_Cards_4K.pdf",
+      "sourcePdfPage": 1,
+      "sourceResolution": {
+        "width": 2826,
+        "height": 4096
+      },
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 55.08,
+        "x1": 544.24,
+        "y1": 293.37
+      },
+      "width": 400,
+      "height": 600,
+      "format": "webp",
+      "sha256": "35636e541de12b1a7265462822bbfae02be1ebfd422bc9a7f3f632882dae02ad",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "curse-of-the-cat-butt-01",
+      "cardType": "curse_of_the_cat_butt",
+      "category": "curse-of-the-cat-butt",
+      "filename": "curse-of-the-cat-butt-01.webp",
+      "path": "/assets/expansions/streaking/curse-of-the-cat-butt/curse-of-the-cat-butt-01.webp",
+      "pluginPath": "expansions/streaking/assets/cards/curse-of-the-cat-butt/curse-of-the-cat-butt-01.png",
+      "sourcePdf": "1_Streaking_Kittens_15_Cards_4K.pdf",
+      "sourcePdfPage": 1,
+      "sourceResolution": {
+        "width": 2826,
+        "height": 4096
+      },
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 301.8,
+        "x1": 215.44,
+        "y1": 540.09
+      },
+      "width": 400,
+      "height": 600,
+      "format": "webp",
+      "sha256": "718d8eb0eb2d34fec138a8ad884f1d2e89ef7fac52f3e72f288422d98a0c2c6a",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "curse-of-the-cat-butt-02",
+      "cardType": "curse_of_the_cat_butt",
+      "category": "curse-of-the-cat-butt",
+      "filename": "curse-of-the-cat-butt-02.webp",
+      "path": "/assets/expansions/streaking/curse-of-the-cat-butt/curse-of-the-cat-butt-02.webp",
+      "pluginPath": "expansions/streaking/assets/cards/curse-of-the-cat-butt/curse-of-the-cat-butt-02.png",
+      "sourcePdf": "1_Streaking_Kittens_15_Cards_4K.pdf",
+      "sourcePdfPage": 1,
+      "sourceResolution": {
+        "width": 2826,
+        "height": 4096
+      },
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 301.8,
+        "x1": 379.84,
+        "y1": 540.09
+      },
+      "width": 400,
+      "height": 600,
+      "format": "webp",
+      "sha256": "7733be25f403daa9fc8feef81d4cf0c04d09e5888c6abcaf3dce6b31d7e08a62",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "mark-01",
+      "cardType": "mark",
+      "category": "mark",
+      "filename": "mark-01.webp",
+      "path": "/assets/expansions/streaking/mark/mark-01.webp",
+      "pluginPath": "expansions/streaking/assets/cards/mark/mark-01.png",
+      "sourcePdf": "1_Streaking_Kittens_15_Cards_4K.pdf",
+      "sourcePdfPage": 1,
+      "sourceResolution": {
+        "width": 2826,
+        "height": 4096
+      },
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 301.8,
+        "x1": 544.24,
+        "y1": 540.09
+      },
+      "width": 400,
+      "height": 600,
+      "format": "webp",
+      "sha256": "8e667e0ad13b2be258ed5813c05ce29b42fc8fe60a07f65231877be0f6b6b8bf",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "mark-02",
+      "cardType": "mark",
+      "category": "mark",
+      "filename": "mark-02.webp",
+      "path": "/assets/expansions/streaking/mark/mark-02.webp",
+      "pluginPath": "expansions/streaking/assets/cards/mark/mark-02.png",
+      "sourcePdf": "1_Streaking_Kittens_15_Cards_4K.pdf",
+      "sourcePdfPage": 1,
+      "sourceResolution": {
+        "width": 2826,
+        "height": 4096
+      },
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 548.52,
+        "x1": 215.44,
+        "y1": 786.8
+      },
+      "width": 400,
+      "height": 600,
+      "format": "webp",
+      "sha256": "89bd46dd805161ea0d9cb096c93f25a325f353bfa73ed2a233460195cf11425d",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "mark-03",
+      "cardType": "mark",
+      "category": "mark",
+      "filename": "mark-03.webp",
+      "path": "/assets/expansions/streaking/mark/mark-03.webp",
+      "pluginPath": "expansions/streaking/assets/cards/mark/mark-03.png",
+      "sourcePdf": "1_Streaking_Kittens_15_Cards_4K.pdf",
+      "sourcePdfPage": 1,
+      "sourceResolution": {
+        "width": 2826,
+        "height": 4096
+      },
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 548.52,
+        "x1": 379.84,
+        "y1": 786.8
+      },
+      "width": 400,
+      "height": 600,
+      "format": "webp",
+      "sha256": "b3b23d923fe84925d03374dd953d306d0bd8bdf6d26f0a1402b4ed53a1264487",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "see-the-future-5x-01",
+      "cardType": "see_the_future_5x",
+      "category": "see-the-future-5x",
+      "filename": "see-the-future-5x-01.webp",
+      "path": "/assets/expansions/streaking/see-the-future-5x/see-the-future-5x-01.webp",
+      "pluginPath": "expansions/streaking/assets/cards/see-the-future-5x/see-the-future-5x-01.png",
+      "sourcePdf": "1_Streaking_Kittens_15_Cards_4K.pdf",
+      "sourcePdfPage": 1,
+      "sourceResolution": {
+        "width": 2826,
+        "height": 4096
+      },
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 548.52,
+        "x1": 544.24,
+        "y1": 786.8
+      },
+      "width": 400,
+      "height": 600,
+      "format": "webp",
+      "sha256": "c2c26944ccd054c784836919dc3edee961f67c1742dbc51dd80b0576b5696525",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "alter-the-future-5x-01",
+      "cardType": "alter_the_future_5x",
+      "category": "alter-the-future-5x",
+      "filename": "alter-the-future-5x-01.webp",
+      "path": "/assets/expansions/streaking/alter-the-future-5x/alter-the-future-5x-01.webp",
+      "pluginPath": "expansions/streaking/assets/cards/alter-the-future-5x/alter-the-future-5x-01.png",
+      "sourcePdf": "3_Streaking_Kittens_15_Cards_4K.pdf",
+      "sourcePdfPage": 1,
+      "sourceResolution": {
+        "width": 2826,
+        "height": 4096
+      },
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 55.08,
+        "x1": 215.44,
+        "y1": 293.37
+      },
+      "width": 400,
+      "height": 600,
+      "format": "webp",
+      "sha256": "775d759e185ed0a0793c9cb96cec4bdc8bf23b3bf5404677c92b3d2889fa02d6",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "super-skip-01",
+      "cardType": "super_skip",
+      "category": "super-skip",
+      "filename": "super-skip-01.webp",
+      "path": "/assets/expansions/streaking/super-skip/super-skip-01.webp",
+      "pluginPath": "expansions/streaking/assets/cards/super-skip/super-skip-01.png",
+      "sourcePdf": "3_Streaking_Kittens_15_Cards_4K.pdf",
+      "sourcePdfPage": 1,
+      "sourceResolution": {
+        "width": 2826,
+        "height": 4096
+      },
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 55.08,
+        "x1": 379.84,
+        "y1": 293.37
+      },
+      "width": 400,
+      "height": 600,
+      "format": "webp",
+      "sha256": "a2af28150892605e596e27e7222d4e554c2e7b3a9617f567403eccdfa85d1f6b",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "swap-top-and-bottom-01",
+      "cardType": "swap_top_and_bottom",
+      "category": "swap-top-and-bottom",
+      "filename": "swap-top-and-bottom-01.webp",
+      "path": "/assets/expansions/streaking/swap-top-and-bottom/swap-top-and-bottom-01.webp",
+      "pluginPath": "expansions/streaking/assets/cards/swap-top-and-bottom/swap-top-and-bottom-01.png",
+      "sourcePdf": "3_Streaking_Kittens_15_Cards_4K.pdf",
+      "sourcePdfPage": 1,
+      "sourceResolution": {
+        "width": 2826,
+        "height": 4096
+      },
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 55.08,
+        "x1": 544.24,
+        "y1": 293.37
+      },
+      "width": 400,
+      "height": 600,
+      "format": "webp",
+      "sha256": "8d74765c1aed926a217b9bd17469025532f817af4aa627cdd4ad7fe1fdfc72f3",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "swap-top-and-bottom-02",
+      "cardType": "swap_top_and_bottom",
+      "category": "swap-top-and-bottom",
+      "filename": "swap-top-and-bottom-02.webp",
+      "path": "/assets/expansions/streaking/swap-top-and-bottom/swap-top-and-bottom-02.webp",
+      "pluginPath": "expansions/streaking/assets/cards/swap-top-and-bottom/swap-top-and-bottom-02.png",
+      "sourcePdf": "3_Streaking_Kittens_15_Cards_4K.pdf",
+      "sourcePdfPage": 1,
+      "sourceResolution": {
+        "width": 2826,
+        "height": 4096
+      },
+      "cropCoordinates": {
+        "x0": 51.04,
+        "y0": 301.8,
+        "x1": 215.44,
+        "y1": 540.09
+      },
+      "width": 400,
+      "height": 600,
+      "format": "webp",
+      "sha256": "edbdd2d1f8c3fbc5aafed37a1e54cde9c14e2555c6ab777224d82073d49c474c",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "swap-top-and-bottom-03",
+      "cardType": "swap_top_and_bottom",
+      "category": "swap-top-and-bottom",
+      "filename": "swap-top-and-bottom-03.webp",
+      "path": "/assets/expansions/streaking/swap-top-and-bottom/swap-top-and-bottom-03.webp",
+      "pluginPath": "expansions/streaking/assets/cards/swap-top-and-bottom/swap-top-and-bottom-03.png",
+      "sourcePdf": "3_Streaking_Kittens_15_Cards_4K.pdf",
+      "sourcePdfPage": 1,
+      "sourceResolution": {
+        "width": 2826,
+        "height": 4096
+      },
+      "cropCoordinates": {
+        "x0": 215.44,
+        "y0": 301.8,
+        "x1": 379.84,
+        "y1": 540.09
+      },
+      "width": 400,
+      "height": 600,
+      "format": "webp",
+      "sha256": "9095be0415c48a2e23479c5d7ccf7d7c30fdaf1114e17909554b808f3f664fbc",
+      "extractionStatus": "extracted"
+    },
+    {
+      "assetId": "garbage-collection-01",
+      "cardType": "garbage_collection",
+      "category": "garbage-collection",
+      "filename": "garbage-collection-01.webp",
+      "path": "/assets/expansions/streaking/garbage-collection/garbage-collection-01.webp",
+      "pluginPath": "expansions/streaking/assets/cards/garbage-collection/garbage-collection-01.png",
+      "sourcePdf": "3_Streaking_Kittens_15_Cards_4K.pdf",
+      "sourcePdfPage": 1,
+      "sourceResolution": {
+        "width": 2826,
+        "height": 4096
+      },
+      "cropCoordinates": {
+        "x0": 379.84,
+        "y0": 301.8,
+        "x1": 544.24,
+        "y1": 540.09
+      },
+      "width": 400,
+      "height": 600,
+      "format": "webp",
+      "sha256": "b1b89a1fe0ae5c00a7e9c148ec53a6cf1cc6681af7b66217a9f7fab1e28e417c",
+      "extractionStatus": "extracted"
+    }
+  ]
+}

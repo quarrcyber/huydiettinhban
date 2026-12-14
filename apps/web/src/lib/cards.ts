@@ -9,6 +9,7 @@ const CARD_IMAGES: Record<CardType, readonly string[]> = {
     '/assets/cards/exploding-kitten/exploding-kitten-02.webp',
     '/assets/cards/exploding-kitten/exploding-kitten-03.webp',
     '/assets/cards/exploding-kitten/exploding-kitten-04.webp',
+    '/assets/expansions/streaking/exploding-kitten/exploding-kitten-01.webp',
   ],
   defuse: [
     '/assets/cards/defuse/defuse-01.webp',
@@ -93,6 +94,39 @@ const CARD_IMAGES: Record<CardType, readonly string[]> = {
     '/assets/expansions/imploding/targeted-attack/targeted-attack-01.webp',
     '/assets/expansions/imploding/targeted-attack/targeted-attack-02.webp',
     '/assets/expansions/imploding/targeted-attack/targeted-attack-03.webp',
+  ],
+  // Streaking Kittens expansion (15 unique artworks, shared Original card back)
+  streaking_kitten: [
+    '/assets/expansions/streaking/streaking-kitten/streaking-kitten-01.webp',
+  ],
+  super_skip: [
+    '/assets/expansions/streaking/super-skip/super-skip-01.webp',
+  ],
+  see_the_future_5x: [
+    '/assets/expansions/streaking/see-the-future-5x/see-the-future-5x-01.webp',
+  ],
+  alter_the_future_5x: [
+    '/assets/expansions/streaking/alter-the-future-5x/alter-the-future-5x-01.webp',
+  ],
+  swap_top_and_bottom: [
+    '/assets/expansions/streaking/swap-top-and-bottom/swap-top-and-bottom-01.webp',
+    '/assets/expansions/streaking/swap-top-and-bottom/swap-top-and-bottom-02.webp',
+    '/assets/expansions/streaking/swap-top-and-bottom/swap-top-and-bottom-03.webp',
+  ],
+  garbage_collection: [
+    '/assets/expansions/streaking/garbage-collection/garbage-collection-01.webp',
+  ],
+  catomic_bomb: [
+    '/assets/expansions/streaking/catomic-bomb/catomic-bomb-01.webp',
+  ],
+  mark: [
+    '/assets/expansions/streaking/mark/mark-01.webp',
+    '/assets/expansions/streaking/mark/mark-02.webp',
+    '/assets/expansions/streaking/mark/mark-03.webp',
+  ],
+  curse_of_the_cat_butt: [
+    '/assets/expansions/streaking/curse-of-the-cat-butt/curse-of-the-cat-butt-01.webp',
+    '/assets/expansions/streaking/curse-of-the-cat-butt/curse-of-the-cat-butt-02.webp',
   ],
 };
 

@@ -10,6 +10,7 @@ import {
   ChooseDiscardPayloadSchema,
   CreateRoomBodySchema,
   DrawPayloadSchema,
+  GarbageGivePayloadSchema,
   JoinRoomBodySchema,
   LobbyKickPayloadSchema,
   LobbyReadyPayloadSchema,
@@ -395,6 +396,19 @@ export async function createServer(opts?: { publicOrigin?: string; corsOrigin?: 
         if (!p.success) return { ok: false, code: 'INVALID_PAYLOAD', message: 'Payload không hợp lệ.' };
         return room.handleGameCommand(playerId, p.data.commandId, p.data.expectedVersion, {
           type: 'CHOOSE_DISCARD',
+          playerId,
+          cardId: p.data.cardId,
+        });
+      }),
+    );
+
+    socket.on(
+      'game:garbageGive',
+      wrapHandler((raw) => {
+        const p = GarbageGivePayloadSchema.safeParse(raw);
+        if (!p.success) return { ok: false, code: 'INVALID_PAYLOAD', message: 'Payload không hợp lệ.' };
+        return room.handleGameCommand(playerId, p.data.commandId, p.data.expectedVersion, {
+          type: 'GARBAGE_GIVE',
           playerId,
           cardId: p.data.cardId,
         });

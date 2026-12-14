@@ -1,4 +1,4 @@
-import type { DomainEvent, GameState, PlayerView } from './types.js';
+import type { CardType, DomainEvent, GameState, PlayerView } from './types.js';
 
 /**
  * Projects full authoritative GameState into a safe per-player PlayerView (M3 §4.3).
@@ -20,7 +20,13 @@ export function projectState(state: GameState, playerId: string): PlayerView {
     direction: state.direction,
     phase: state.phase,
     youId: playerId,
-    yourHand: me ? me.hand.map((c) => ({ id: c.id, type: c.type })) : [],
+    yourHand: me
+      ? me.hand.map((c) =>
+          me.blind
+            ? { id: c.id, type: 'cat_tacocat', hidden: true, ...(c.marked ? { marked: true } : {}) }
+            : { id: c.id, type: c.type, ...(c.marked ? { marked: true } : {}) },
+        )
+      : [],
     players: state.players.map((p) => ({
       id: p.id,
       nickname: p.nickname,
@@ -29,6 +35,8 @@ export function projectState(state: GameState, playerId: string): PlayerView {
       alive: p.alive,
       handCount: p.hand.length,
       turnsRemaining: p.turnsRemaining,
+      ...(p.blind ? { blind: true } : {}),
+      markedCards: p.hand.filter((c) => c.marked).map((c) => ({ id: c.id, type: c.type, marked: true })),
       connected: p.connected,
     })),
     currentPlayerId: state.currentPlayerId,
@@ -62,10 +70,22 @@ export function projectState(state: GameState, playerId: string): PlayerView {
           kind: state.awaiting.kind,
           playerId: state.awaiting.playerId,
           isMine: state.awaiting.playerId === playerId,
-          ...(state.awaiting.kind === 'pair_pick' ? { targetId: state.awaiting.targetId } : {}),
+          ...(state.awaiting.kind === 'pair_pick' || state.awaiting.kind === 'mark_pick'
+            ? { targetId: state.awaiting.targetId }
+            : {}),
           ...(state.awaiting.kind === 'favor_give' ? { requesterId: state.awaiting.requesterId } : {}),
           ...(state.awaiting.kind === 'triple_give'
-            ? { requesterId: state.awaiting.requesterId, namedType: state.awaiting.namedType }
+            ? {
+                requesterId: state.awaiting.requesterId,
+                namedType: state.awaiting.namedType,
+                ...(state.awaiting.playerId === playerId && me
+                  ? {
+                      tripleChoiceIds: me.hand
+                        .filter((c) => c.type === (state.awaiting as { namedType: CardType }).namedType)
+                        .map((c) => c.id),
+                    }
+                  : {}),
+              }
             : {}),
           ...(state.awaiting.kind === 'five_choice' && state.awaiting.playerId === playerId
             ? {

@@ -16,6 +16,14 @@ const EFFECT_LABEL: Record<string, string> = {
   draw_from_bottom: 'Bốc Từ Đáy',
   alter_the_future: 'Thay Đổi Tương Lai',
   targeted_attack: 'Tấn Công Chỉ Định',
+  super_skip: 'Siêu Bỏ Lượt',
+  see_the_future_5x: 'Nhìn Tương Lai 5x',
+  alter_the_future_5x: 'Thay Đổi Tương Lai 5x',
+  swap_top_and_bottom: 'Đổi Đỉnh & Đáy',
+  garbage_collection: 'Dọn Rác',
+  catomic_bomb: 'Bom Mèo Nguyên Tử',
+  mark: 'Đánh Dấu',
+  curse_of_the_cat_butt: 'Lời Nguyền Mông Mèo',
 };
 
 export function effectLabel(kind: string): string {
@@ -52,11 +60,35 @@ export function formatHistory(h: HistoryEntry, nameOf: NameOf): string | null {
     case 'effect:draw_from_bottom':
       return `${nameOf(p.actorId)} bốc bài từ đáy chồng bài`;
     case 'effect:alter_future_prompt':
-      return `${nameOf(p.actorId)} đang sắp xếp 3 lá trên cùng…`;
+      return `${nameOf(p.actorId)} đang sắp xếp ${String(p.count ?? 3)} lá trên cùng…`;
     case 'effect:alter_future':
       return `${nameOf(p.actorId)} đã sắp xếp lại ${String(p.count ?? 3)} lá trên cùng`;
     case 'effect:skip':
       return `${nameOf(p.actorId)} bỏ lượt`;
+    case 'effect:super_skip':
+      return `${nameOf(p.actorId)} dùng Siêu Bỏ Lượt — thoát toàn bộ lượt!`;
+    case 'effect:see_the_future':
+      return `${nameOf(p.actorId)} nhìn ${String(p.count ?? 5)} lá trên cùng`;
+    case 'effect:swap_top_and_bottom':
+      return `${nameOf(p.actorId)} đổi lá trên cùng và dưới cùng chồng bài`;
+    case 'effect:garbage_collection':
+      return `${nameOf(p.actorId)} kích hoạt Dọn Rác — mọi người chọn 1 lá nhét vào chồng bài!`;
+    case 'garbage:gave':
+      return `${nameOf(p.playerId)} đã nhét 1 lá vào chồng bài`;
+    case 'effect:garbage_done':
+      return `Dọn Rác hoàn tất — đã xáo ${String(p.count ?? 0)} lá vào chồng bài`;
+    case 'effect:catomic_bomb':
+      return `${nameOf(p.actorId)} kích hoạt Bom Mèo Nguyên Tử — gom ${String(p.kittenCount ?? 0)} Mèo Nổ lên ĐỈNH!`;
+    case 'effect:mark_prompt':
+      return `${nameOf(p.actorId)} đang chọn 1 lá trên tay ${nameOf(p.targetId)} để Đánh Dấu…`;
+    case 'effect:mark': {
+      const mc = p.card as { type?: CardType } | undefined;
+      return `${nameOf(p.actorId)} Đánh Dấu lá ${mc?.type ? cardName(mc.type) : '?'} trên tay ${nameOf(p.targetId)}`;
+    }
+    case 'effect:curse':
+      return `${nameOf(p.actorId)} nguyền ${nameOf(p.targetId)} bị MÙ bài trên tay!`;
+    case 'blind:wasted':
+      return `${nameOf(p.actorId)} đang bị mù nên bỏ phí lá ${cardName(p.cardType as CardType)}`;
     case 'effect:shuffle_prompt':
       return `${nameOf(p.actorId)} đang chuẩn bị xào chồng bài…`;
     case 'effect:shuffle':

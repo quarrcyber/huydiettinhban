@@ -52,7 +52,19 @@ const IMPLODING_NON_BOMB_TYPES: readonly CardType[] = [
   'targeted_attack',
 ];
 
-function makeDeck(ctx: EngineCtx, profileId: ProfileId, hasImploding: boolean): Card[] {
+const STREAKING_NON_BOMB_TYPES: readonly CardType[] = [
+  'streaking_kitten',
+  'super_skip',
+  'see_the_future_5x',
+  'alter_the_future_5x',
+  'swap_top_and_bottom',
+  'garbage_collection',
+  'catomic_bomb',
+  'mark',
+  'curse_of_the_cat_butt',
+];
+
+function makeDeck(ctx: EngineCtx, profileId: ProfileId, hasImploding: boolean, hasStreaking: boolean): Card[] {
   const profile = getProfile(profileId);
   const cards: Card[] = [];
   for (let d = 0; d < profile.decks; d += 1) {
@@ -68,7 +80,13 @@ function makeDeck(ctx: EngineCtx, profileId: ProfileId, hasImploding: boolean): 
     }
     cards.push({ id: ctx.newId(), type: 'imploding_kitten', faceUp: false });
   }
-  const kittenCount = profile.decks * 4 + profile.extraKittens;
+  if (hasStreaking) {
+    for (const type of STREAKING_NON_BOMB_TYPES) {
+      const count = cardDef(type).count;
+      for (let i = 0; i < count; i += 1) cards.push({ id: ctx.newId(), type });
+    }
+  }
+  const kittenCount = profile.decks * 4 + profile.extraKittens + (hasStreaking ? 1 : 0);
   for (let i = 0; i < kittenCount; i += 1) cards.push({ id: ctx.newId(), type: 'exploding_kitten' });
   return ctx.rng.shuffle(cards);
 }
@@ -83,6 +101,7 @@ export function setupGame(input: SetupInput, ctx: EngineCtx): SetupResult {
   const profile = getProfile(input.profileId);
   const editions: EditionId[] = input.editions?.length ? Array.from(new Set(input.editions)) : ['original'];
   const hasImploding = editions.includes('imploding');
+  const hasStreaking = editions.includes('streaking');
   const n = input.players.length;
   const minP = hasImploding ? (profile.decks === 1 ? 2 : 7) : profile.minPlayers;
   const maxP = hasImploding ? (profile.decks === 1 ? 6 : 10) : profile.maxPlayers;
@@ -90,7 +109,7 @@ export function setupGame(input: SetupInput, ctx: EngineCtx): SetupResult {
     throw new Error(`Profile ${profile.id} (editions=${editions.join(',')}) supports ${minP}-${maxP} players, got ${n}`);
   }
 
-  const full = makeDeck(ctx, input.profileId, hasImploding);
+  const full = makeDeck(ctx, input.profileId, hasImploding, hasStreaking);
   const kittens: Card[] = [];
   const imploding: Card[] = [];
   const defuses: Card[] = [];
@@ -127,9 +146,10 @@ export function setupGame(input: SetupInput, ctx: EngineCtx): SetupResult {
     player.hand.push(defuse);
   }
 
-  // Step 4: total bombs = n - 1. When Imploding is enabled: 1 Imploding Kitten + (n - 2) Exploding Kittens.
+  // Step 4: total bombs = n - 1 (or n when Streaking Kittens adds +1 EK).
+  const totalBombs = hasStreaking ? n : n - 1;
   const implodingBack = hasImploding ? Math.min(1, imploding.length) : 0;
-  const kittensBack = Math.max(0, n - 1 - implodingBack);
+  const kittensBack = Math.max(0, totalBombs - implodingBack);
   const deadKittens = kittens.slice(kittensBack);
 
   // Step 5: shuffle up to spareDefuseCap spare Defuses back into the draw pile (set the rest aside).
